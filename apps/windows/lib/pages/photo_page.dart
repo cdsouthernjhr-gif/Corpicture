@@ -355,8 +355,8 @@ class _PhotoPageState extends State<PhotoPage> {
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
-        title: const Text('Suggest light scratches'),
-        subtitle: const Text('Can also mark real bright lines. Check it and erase mistakes.'),
+        title: const Text('Find scratches and cracks'),
+        subtitle: const Text('Can miss some and can mark real lines. Add with the brush and erase mistakes.'),
         value: marks.auto,
         onChanged: finding || waiting ? null : (v) => find(v ? marks.sensitivity : null),
       ),

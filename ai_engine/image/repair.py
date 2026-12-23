@@ -5,42 +5,11 @@ from PIL import Image
 
 from ..core.errors import JobError
 from ..core.imaging import load_image, save_result
+from .scratches import find_damage
 
 NET = 512
 CORE = 256  # middle part of each window that is used; the rest is context
 MAX_RADIUS = 64  # holes with a larger half-width are repaired at a lower resolution
-
-
-def find_damage(rgb, sensitivity=0.5):
-    """Suggest a mask of long, thin, light scratches. Classic image processing, not AI: it misses
-    dark or faint damage and can mistake real bright lines for scratches, so the user must check it."""
-    h, w = rgb.shape[:2]
-    shrink = max(1.0, max(h, w) / 1200)
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    small = cv2.resize(gray, (round(w / shrink), round(h / shrink)), interpolation=cv2.INTER_AREA)
-    size = max(small.shape)
-    width = max(7, round(size * 0.01) | 1)
-    # Remove everything wider than a scratch, then everything that is not a straight line.
-    thin = cv2.morphologyEx(small, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (width, width)))
-    length = max(15, round(size * 0.05) | 1)
-    lines = np.zeros_like(thin)
-    for angle in np.arange(0, 180, 7.5):
-        k = np.zeros((length, length), np.uint8)
-        c, r = length // 2, np.deg2rad(angle)
-        d = (round(c * np.cos(r)), round(c * np.sin(r)))
-        cv2.line(k, (c - d[0], c - d[1]), (c + d[0], c + d[1]), 1)
-        lines = np.maximum(lines, cv2.morphologyEx(thin, cv2.MORPH_OPEN, k))
-    limit = 75 - 60 * sensitivity
-    # Scratches are missing print, so they are among the lightest parts of the photo.
-    light = small > np.percentile(small, 60)
-    seed = ((lines > limit) & light).astype(np.uint8)
-    # Grow along the line to its real edges and ends.
-    near = cv2.dilate(seed, np.ones((width, width), np.uint8))
-    found = ((thin > limit * 0.5) & (near > 0)).astype(np.uint8) * 255
-    if not found.any():
-        return np.zeros((h, w), np.uint8)
-    found = cv2.dilate(found, np.ones((3, 3), np.uint8))
-    return cv2.resize(found, (w, h), interpolation=cv2.INTER_NEAREST)
 
 
 def build_mask(rgb, params):
