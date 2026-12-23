@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+import shutil
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,15 +12,16 @@ from pathlib import Path
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import faces, hardware, repair
+from . import faces, hardware, repair, video
 from . import settings as settings_mod
 from .db import Database, now
 from .imaging import JobError, load_image
 from .jobs import JobQueue
 from .models import ModelError, ModelStore
+from .video_api import add_video_routes
 from .storage import GB
 
 VERSION = "0.1.0"
@@ -244,8 +246,8 @@ def create_app(data, token, scan_on_start=True):
         with db.transaction():
             new = db.execute("INSERT INTO projects (name, notes, created_at, updated_at) VALUES (?,?,?,?)",
                              f"{p['name']} (copy)", p["notes"], now(), now())
-            db.execute("INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at) "
-                       "SELECT ?, path, kind, size_bytes, width, height, ? FROM media_files WHERE project_id=?",
+            db.execute("INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at, info) "
+                       "SELECT ?, path, kind, size_bytes, width, height, ?, info FROM media_files WHERE project_id=?",
                        new, now(), pid)
             db.execute("INSERT INTO restoration_settings (project_id, job_type, params) "
                        "SELECT ?, job_type, params FROM restoration_settings WHERE project_id=?", new, pid)
@@ -257,7 +259,10 @@ def create_app(data, token, scan_on_start=True):
         project_or_404(pid)
         if db.one(f"SELECT 1 FROM restoration_jobs WHERE project_id=? AND status IN {ACTIVE}", pid):
             raise HTTPException(409, "This project has unfinished jobs. Cancel them first.")
+        videos = db.all("SELECT id FROM media_files WHERE project_id=? AND kind='video'", pid)
         db.execute("DELETE FROM projects WHERE id=?", pid)
+        for v in videos:  # only small pictures the app made for its own use
+            shutil.rmtree(data / "video" / f"media-{v['id']}", ignore_errors=True)
         queue.clean_temp()
 
     @app.post("/projects/{pid}/export", dependencies=auth)
@@ -284,19 +289,33 @@ def create_app(data, token, scan_on_start=True):
         path = Path(body.path)
         if not path.is_absolute() or not path.is_file():
             raise HTTPException(400, "This file does not exist.")
+        kind, info = "photo", None
         try:
             with Image.open(path) as im:
                 width, height = im.size
                 if im.getexif().get(0x0112) in (5, 6, 7, 8):  # stored sideways
                     width, height = height, width
+        except UnidentifiedImageError:
+            try:
+                info = video.probe(path)
+            except JobError as e:
+                raise HTTPException(415, f"This is not a photo or video the app can read. {e}")
+            kind, width, height = "video", info["width"], info["height"]
         except (OSError, Image.DecompressionBombError) as e:
-            raise HTTPException(415, f"This is not a photo the app can read: {e}")
-        db.execute("INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at) "
-                   "VALUES (?,?,'photo',?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET "
+            raise HTTPException(415, f"This photo cannot be read: {e}")
+        # A result made from a video frame still belongs to that frame.
+        origin = db.one("SELECT m.frame_of, m.frame_index FROM restoration_jobs j JOIN media_files m ON m.id=j.media_id "
+                        "WHERE j.output_path=? AND m.frame_of IS NOT NULL", str(path)) or {}
+        db.execute("INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at, info, "
+                   "frame_of, frame_index) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET "
                    "size_bytes=excluded.size_bytes, width=excluded.width, height=excluded.height",
-                   pid, str(path), path.stat().st_size, width, height, now())
+                   pid, str(path), kind, path.stat().st_size, width, height, now(), json.dumps(info) if info else None,
+                   origin.get("frame_of"), origin.get("frame_index"))
         db.execute("UPDATE projects SET updated_at=? WHERE id=?", now(), pid)
-        return db.one("SELECT * FROM media_files WHERE project_id=? AND path=?", pid, str(path))
+        media = db.one("SELECT * FROM media_files WHERE project_id=? AND path=?", pid, str(path))
+        if kind == "video":
+            find_scenes(media)
+        return media
 
     @app.post("/media/{mid}/damage", dependencies=auth)
     def suggest_damage(mid: int, body: RepairParams):
@@ -322,6 +341,8 @@ def create_app(data, token, scan_on_start=True):
         except JobError as e:
             raise HTTPException(400, str(e))
 
+    find_scenes = add_video_routes(app, auth, db, queue, data, found)
+
     # jobs
     @app.get("/jobs", dependencies=auth)
     def list_jobs():
@@ -329,7 +350,7 @@ def create_app(data, token, scan_on_start=True):
 
     @app.post("/jobs", dependencies=auth, status_code=201)
     def add_job(body: JobIn):
-        media = found(db.one("SELECT * FROM media_files WHERE id=?", body.media_id), "photo")
+        media = found(db.one("SELECT * FROM media_files WHERE id=? AND kind='photo'", body.media_id), "photo")
         try:
             params = PARAMS[body.type](**body.params).model_dump()
         except ValidationError as e:
@@ -345,6 +366,13 @@ def create_app(data, token, scan_on_start=True):
         found(queue.get(jid), "job")
         if not queue.cancel(jid):
             raise HTTPException(409, "This job has already ended.")
+        return queue.get(jid)
+
+    @app.post("/jobs/{jid}/pause", dependencies=auth)
+    def pause_job(jid: int):
+        found(queue.get(jid), "job")
+        if not queue.pause(jid):
+            raise HTTPException(409, "Only a running video job can be paused.")
         return queue.get(jid)
 
     @app.post("/jobs/{jid}/resume", dependencies=auth)

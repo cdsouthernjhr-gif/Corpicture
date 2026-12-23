@@ -57,8 +57,23 @@ class FakeApi implements Api {
         'name': 'Family',
         'media': [
           {'id': 1, 'path': 'missing.png', 'width': 800, 'height': 600},
+          {'id': 9, 'kind': 'video', 'path': 'film.mp4', 'width': 640, 'height': 480},
         ],
       },
+      '/media/9/video' => <String, dynamic>{
+        'path': 'film.mp4',
+        'info': <String, dynamic>{'width': 640, 'height': 480, 'fps': '25', 'frames': 100},
+        'scenes': <Json>[
+          {'id': 5, 'start': 0, 'end': 40, 'excluded': false, 'settings': null},
+          {'id': 6, 'start': 40, 'end': 100, 'excluded': true, 'settings': null},
+        ],
+        'fixed': <int>[],
+      },
+      '/media/9/frames' => <String, dynamic>{
+        'fixed': [3, 4],
+      },
+      _ when path.startsWith('/media/9/frames/') => <String, dynamic>{'path': 'missing.png', 'fixed': null},
+      _ when path.startsWith('/media/9/thumbs') || path.startsWith('/media/9/scenes') => <Json>[],
       '/media/1/faces' => <Json>[
         {
           'box': [100.0, 100.0, 200.0, 200.0],
@@ -128,6 +143,9 @@ void main() {
       'Photo Colorization',
       'Face Restoration',
       'Photo Upscaling',
+      'Video Restoration',
+      'Scene Editor',
+      'Frame Editor',
       'AI Model Manager',
       'Processing Queue',
       'Project Library',
@@ -141,8 +159,8 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     final before = state.page;
-    await tester.ensureVisible(find.widgetWithText(ListTile, 'Video Restoration'));
-    await tester.tap(find.widgetWithText(ListTile, 'Video Restoration'), warnIfMissed: false);
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Audio Restoration'));
+    await tester.tap(find.widgetWithText(ListTile, 'Audio Restoration'), warnIfMissed: false);
     expect(state.page, before);
   });
 
@@ -275,5 +293,73 @@ void main() {
     await tester.tapAt(Offset(width * 0.9, 200));
     await tester.pump();
     expect(line(), closeTo(width * 0.9, 3));
+  });
+
+  testWidgets('video settings are sent, and long jobs can be paused', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    expect(state.mediaId, 1); // the photo and the video are open side by side
+    state.go(videoPage);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Scenes to restore: 1 of 2'), findsOneWidget);
+    await tester.tap(find.text('Strong'));
+    await tester.pump();
+    final button = find.text('Restore video');
+    await tester.scrollUntilVisible(button, 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(button);
+    await tester.pump();
+    final body = api.lastBody! as Json;
+    expect(api.calls, contains('POST /media/9/restore'));
+    expect((body['settings'] as Json)['denoise'], 2);
+    api.stream.add({
+      'type': 'job',
+      'job': {...job(7, 'running'), 'type': 'video_restore', 'media_id': 9},
+    });
+    await tester.pump();
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Pause'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.text('Pause'));
+    await tester.pump();
+    await tester.tap(find.text('Pause'));
+    await tester.pump();
+    expect(api.calls, contains('POST /jobs/7/pause'));
+  });
+
+  testWidgets('scenes are chosen on the timeline', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(videoPage + 1);
+    await tester.pump(const Duration(seconds: 1));
+    final line = tester.getRect(find.byKey(const ValueKey('timeline')));
+    await tester.tapAt(Offset(line.left + line.width * 0.8, line.center.dy));
+    await tester.pump();
+    expect(find.text('Scene 2'), findsOneWidget);
+    await tester.tap(find.text('Restore'));
+    await tester.pump();
+    expect(api.lastBody, {
+      'ids': [6],
+      'excluded': false,
+    });
+  });
+
+  testWidgets('a range of frames is rebuilt', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(framesPage);
+    state.showFrame(3);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.textContaining('First:'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Next frame'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.textContaining('Last:'));
+    await tester.pump();
+    await tester.tap(find.text('Rebuild 2 frames'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(api.lastBody, {'start': 3, 'end': 5});
+    await tester.pump(const Duration(seconds: 1));
+    expect(state.video!.fixed, [3, 4]);
+    // The large picture is loaded again.
+    expect(api.calls.lastIndexOf('GET /media/9/frames/4'), greaterThan(api.calls.indexOf('PUT /media/9/frames')));
   });
 }

@@ -6,6 +6,7 @@ import 'app_state.dart';
 import 'backend.dart';
 import 'pages/pages.dart';
 import 'pages/photo_page.dart';
+import 'pages/video_pages.dart';
 
 void main() {
   final state = AppState();
@@ -59,9 +60,9 @@ const _pages = <(IconData, String, int?)>[
   (Icons.palette_outlined, 'Photo Colorization', null),
   (Icons.face_outlined, 'Face Restoration', null),
   (Icons.photo_size_select_large_outlined, 'Photo Upscaling', null),
-  (Icons.movie_outlined, 'Video Restoration', 3),
-  (Icons.view_timeline_outlined, 'Scene Editor', 3),
-  (Icons.burst_mode_outlined, 'Frame Editor', 3),
+  (Icons.movie_outlined, 'Video Restoration', null),
+  (Icons.view_timeline_outlined, 'Scene Editor', null),
+  (Icons.burst_mode_outlined, 'Frame Editor', null),
   (Icons.graphic_eq_outlined, 'Audio Restoration', 4),
   (Icons.memory_outlined, 'AI Model Manager', null),
   (Icons.queue_outlined, 'Processing Queue', null),
@@ -146,6 +147,9 @@ class Shell extends StatelessWidget {
               'Photo Restoration' => PhotoPage(state, PhotoTool.restore, key: ValueKey(('restore', state.mediaId))),
               'Photo Colorization' => PhotoPage(state, PhotoTool.colorize, key: ValueKey(('color', state.mediaId))),
               'Face Restoration' => PhotoPage(state, PhotoTool.faces, key: ValueKey(('faces', state.mediaId))),
+              'Video Restoration' => VideoPage(state, VideoTool.restore, key: ValueKey(('video', state.videoId))),
+              'Scene Editor' => VideoPage(state, VideoTool.scenes, key: ValueKey(('scenes', state.videoId))),
+              'Frame Editor' => VideoPage(state, VideoTool.frames, key: ValueKey(('frames', state.videoId))),
               'Photo Upscaling' => PhotoPage(state, PhotoTool.upscale, key: ValueKey(('upscale', state.mediaId))),
               'AI Model Manager' => ModelsPage(state),
               'Processing Queue' => QueuePage(state),

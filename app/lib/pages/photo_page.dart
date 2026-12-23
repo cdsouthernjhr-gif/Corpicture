@@ -10,7 +10,7 @@ const _photos = XTypeGroup(label: 'Photos', extensions: ['jpg', 'jpeg', 'png', '
 
 Future<void> pickPhoto(BuildContext context, AppState state) => attempt(context, () async {
   final file = await openFile(acceptedTypeGroups: [_photos]);
-  if (file != null) await state.addPhoto(file.path);
+  if (file != null) await state.addMedia(file.path);
   return null;
 });
 
@@ -251,19 +251,27 @@ class _PhotoPageState extends State<PhotoPage> {
                     PhotoTool.upscale => _upscale(width, height, waiting, muted),
                   },
                 const SizedBox(height: 20),
+                if (media['frame_of'] != null) ...[
+                  FilledButton.tonal(
+                    onPressed: () =>
+                        attempt(context, () => s.useInVideo(showResult ? done['output_path'] as String : path)),
+                    child: Text('Use as frame ${media['frame_index']} of the video'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (showResult) ...[
                   if (done['type'] == 'photo_colorize') ...[
                     OutlinedButton(
                       onPressed: () {
                         s.recolor = true;
-                        attempt(context, () => s.addPhoto(done['output_path'] as String));
+                        attempt(context, () => s.addMedia(done['output_path'] as String));
                       },
                       child: const Text('Correct colors by hand'),
                     ),
                     const SizedBox(height: 8),
                   ],
                   OutlinedButton(
-                    onPressed: () => attempt(context, () => s.addPhoto(done['output_path'] as String)),
+                    onPressed: () => attempt(context, () => s.addMedia(done['output_path'] as String)),
                     child: const Text('Continue with this result'),
                   ),
                   const SizedBox(height: 12),

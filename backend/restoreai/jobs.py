@@ -9,15 +9,16 @@ from pathlib import Path
 import psutil
 
 from . import settings as settings_mod
-from . import upscale
+from . import movie, upscale
 from .db import now
 from .imaging import JobError, load_image
 from .inference_probe import CPU, DML
 from .paths import BACKEND
 from .storage import GB, StorageError, TempStore
-from .tasks import TASKS
+from .tasks import MODELS, TASKS, models_for
 
 TILES = {"lite": 128, "balanced": 256}
+LONG = ("strokes", "scenes", "frames", "info", "folder", "stamp")
 UNFINISHED = ("queued", "running", "interrupted")  # these may still need their temporary files
 
 
@@ -27,10 +28,12 @@ class JobQueue:
         self.data, self.notify = Path(data), notify
         self._wake = threading.Event()
         self._stop = False
+        self.on_done = None  # called with the job and its result before the job is marked done
         self._lock = threading.RLock()
         self._proc = None
         self._current = None
         self._cancelled = set()
+        self._paused = set()
         # Whatever was running when the app last ended can be resumed by the user.
         for job in db.all("SELECT id FROM restoration_jobs WHERE status='running'"):
             self._update(job["id"], status="interrupted", note="The app closed while this job was running.")
@@ -56,15 +59,21 @@ class JobQueue:
         s = settings_mod.load(self.db)
         return TempStore(s.temp_dir or self.data, int(s.temp_limit_gb * GB))
 
+    def output_dir(self, project_id):
+        return Path(settings_mod.load(self.db).output_dir or self.data / "output") / f"project-{project_id}"
+
     def clean_temp(self):
         marks = ",".join("?" * len(UNFINISHED))
         keep = {r["id"] for r in self.db.all(f"SELECT id FROM restoration_jobs WHERE status IN ({marks})", *UNFINISHED)}
         return self.store().clean(keep)
 
-    def get(self, job_id):
+    def get(self, job_id, full=False):
+        """Without full, long lists in the settings (brush strokes, scenes) are left out."""
         row = self.db.one("SELECT * FROM restoration_jobs WHERE id=?", job_id)
         if row:
             row["params"] = json.loads(row["params"])
+            if not full:
+                row["params"] = {k: v for k, v in row["params"].items() if k not in LONG}
             row["stats"] = json.loads(row["stats"]) if row["stats"] else None
         return row
 
@@ -94,6 +103,16 @@ class JobQueue:
             self._update(job_id, status="cancelled", finished_at=now())
             self.store().remove(job_id)
             self.db.log("cancelled", job_id)
+            return True
+
+    def pause(self, job_id):
+        """Stops a running job but keeps its finished parts, so it can be resumed later."""
+        with self._lock:
+            if self._current != job_id or self.get(job_id)["type"] != "video_restore":
+                return False
+            self._paused.add(job_id)
+            if self._proc:
+                self._proc.kill()
             return True
 
     def resume(self, job_id):
@@ -128,7 +147,7 @@ class JobQueue:
                 continue
             job_id = job["id"]
             try:
-                result = self._run(self.get(job_id))
+                result = self._run(self.get(job_id, full=True))
             except (StorageError, JobError) as e:
                 result = {"error": str(e)}
             except Exception as e:
@@ -138,6 +157,18 @@ class JobQueue:
     def _finish(self, job_id, result):
         if self._stop and "output" not in result:
             return  # stays "running" in the database, so the next start marks it interrupted
+        if job_id in self._paused and "output" not in result:
+            with self._lock:
+                self._current = None
+                self._paused.discard(job_id)
+                self.db.log("paused", job_id)
+                self._update(job_id, status="interrupted", note="Paused.")
+            return
+        if result.get("output") and self.on_done:
+            try:
+                self.on_done(self.get(job_id, full=True), result)
+            except Exception as e:
+                result = {"error": f"{type(e).__name__}: {e}"}
         note = {}
         try:  # before the status changes, so an ended job never has files left
             self.store().remove(job_id)
@@ -153,11 +184,12 @@ class JobQueue:
             else:
                 status = {"status": "failed", "error": result["error"]}
             self._cancelled.discard(job_id)
+            self._paused.discard(job_id)
             self.db.log(status["status"], job_id, detail=status.get("error"))
             self._update(job_id, **status, **note, finished_at=now())
 
-    def _provider(self, s, task):
-        if s.provider == "cpu" or not task.gpu:
+    def _provider(self, s, models):
+        if s.provider == "cpu" or not any(MODELS[m].gpu for m in models):
             return CPU
         tested = (self.hardware.latest()["inference"] or {}).get("selected")
         return DML if s.provider == "gpu" or tested == DML else CPU
@@ -165,35 +197,42 @@ class JobQueue:
     def _run(self, job):
         s = settings_mod.load(self.db)
         task = TASKS[job["type"]]
-        model_path = self.models.path(task.model) if task.model else None
-        if task.model and not model_path:
-            raise JobError(f"This needs the {self.models.items[task.model]['name']} model. "
-                           "Install it, then try again.")
-        img = load_image(job["source_path"])
-        h, w = img.shape[:2]
-        del img
-        need = task.module.ram_bytes(w, h)
+        params = job["params"]
+        models = {name: self.models.path(name) for name in models_for(job["type"], params)}
+        for name, path in models.items():
+            if not path:
+                raise JobError(f"This needs the {self.models.items[name]['name']} model. "
+                               "Install it, then try again.")
+        if not Path(job["source_path"]).is_file():
+            raise JobError("The original file was moved or deleted.")
+        if task.video:
+            w, h = params["info"]["width"], params["info"]["height"]
+            need = task.ram(w, h, params)
+        else:
+            h, w = load_image(job["source_path"]).shape[:2]
+            need = task.ram(w, h)
         if need > s.ram_limit_gb * GB:
-            raise JobError(f"This image needs about {need / GB:.1f} GB of memory, above the limit of "
+            raise JobError(f"This needs about {need / GB:.1f} GB of memory, above the limit of "
                                    f"{s.ram_limit_gb:g} GB in Settings.")
         available = psutil.virtual_memory().available
         if need > available:
-            raise JobError(f"This image needs about {need / GB:.1f} GB of memory but only "
+            raise JobError(f"This needs about {need / GB:.1f} GB of memory but only "
                                    f"{available / GB:.1f} GB is free. Close other programs and resume the job.")
-        temp = self.store().reserve(job["id"], upscale.temp_bytes(w, h) if task.module is upscale else 0)
-        out_dir = Path(s.output_dir or self.data / "output") / f"project-{job['project_id']}"
+        temp = self.store().reserve(job["id"], {"photo_upscale": lambda: upscale.temp_bytes(w, h),
+                                                 "video_restore": lambda: movie.temp_bytes(params)}.get(job["type"], int)())
+        out_dir = self.output_dir(job["project_id"])
 
         profile = s.profile
         if profile == "auto":
             profile = self.hardware.latest().get("recommended_profile", "lite")
         spec = {"parent_pid": os.getpid(), "id": job["id"], "type": job["type"],
                 "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
-                "params": job["params"], "tile": TILES[profile], "model_path": str(model_path) if model_path else None,
+                "params": params, "tile": TILES[profile], "models": {k: str(v) for k, v in models.items()},
                 "threads": s.threads or psutil.cpu_count(logical=False) or 1, "ram_limit": int(s.ram_limit_gb * GB)}
-        provider = self._provider(s, task)
+        provider = self._provider(s, models)
         code, result = self._work(job["id"], {**spec, "provider": provider})
         if provider != CPU and "output" not in result and code != 1 and not self._stop \
-                and job["id"] not in self._cancelled:
+                and job["id"] not in self._cancelled | self._paused:
             self._update(job["id"], note=f"The GPU failed ({result['error']}). Continued on the CPU.")
             self.db.log("gpu_fallback", job["id"], detail=result["error"])
             code, result = self._work(job["id"], {**spec, "provider": CPU})
@@ -204,7 +243,7 @@ class JobQueue:
         self._update(job_id, provider=spec["provider"])
         flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
         with self._lock:
-            if self._stop or job_id in self._cancelled:
+            if self._stop or job_id in self._cancelled | self._paused:
                 return 1, {"error": "stopped"}
             self._proc = subprocess.Popen(
                 self.worker_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

@@ -1,14 +1,32 @@
 """What each job type runs. Add a feature here, with its own module and model."""
 from collections import namedtuple
 
-from . import colorize, faces, repair, tint, upscale
+from . import colorize, faces, movie, repair, scenes, tint, upscale
 
-# model: None when the task needs no AI model. gpu: may use DirectML when this PC passed the test. low_memory: see models/manifest.json.
-Task = namedtuple("Task", "module model gpu low_memory")
-TASKS = {
-    "photo_upscale": Task(upscale, "realesr-general-x4v3", True, False),
-    "photo_repair": Task(repair, "lama-opencv", False, False),
-    "photo_colorize": Task(colorize, "ddcolor-tiny-fp16", False, True),
-    "photo_face": Task(faces, "gfpgan-1.4", False, True),
-    "photo_tint": Task(tint, None, False, False),
+# gpu: may use DirectML when this PC passed the test. low_memory: see models/manifest.json.
+Options = namedtuple("Options", "gpu low_memory")
+MODELS = {
+    "realesr-general-x4v3": Options(True, False),
+    "lama-opencv": Options(False, False),
+    "ddcolor-tiny-fp16": Options(False, True),
+    "gfpgan-1.4": Options(False, True),
 }
+
+# models: the ids a job needs, or a function of its settings. Photo tasks get the one session (or None),
+# video tasks a dict of sessions.
+Task = namedtuple("Task", "run ram models video")
+TASKS = {
+    "photo_upscale": Task(upscale.run, upscale.ram_bytes, ["realesr-general-x4v3"], False),
+    "photo_repair": Task(repair.run, repair.ram_bytes, ["lama-opencv"], False),
+    "photo_colorize": Task(colorize.run, colorize.ram_bytes, ["ddcolor-tiny-fp16"], False),
+    "photo_face": Task(faces.run, faces.ram_bytes, ["gfpgan-1.4"], False),
+    "photo_tint": Task(tint.run, tint.ram_bytes, [], False),
+    "video_scenes": Task(scenes.run, scenes.ram_bytes, [], True),
+    "video_preview": Task(movie.preview, movie.ram_bytes, movie.models, True),
+    "video_restore": Task(movie.run, movie.ram_bytes, movie.models, True),
+}
+
+
+def models_for(job_type, params):
+    names = TASKS[job_type].models
+    return names(params) if callable(names) else names

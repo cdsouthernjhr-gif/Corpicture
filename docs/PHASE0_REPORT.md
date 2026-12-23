@@ -175,7 +175,7 @@ Pekerja AI berjalan dalam proses sendiri: jika pemacu GPU ranap, aplikasi kekal 
 - [x] 1b: aplikasi Flutter Windows: Dashboard, Hardware Monitor, Queue, Settings
 - [x] 2a: foto: upscale, pembersihan, LaMa, DDColor, pemasangan model
 - [x] 2b: foto: wajah, pembetulan warna setiap kawasan
-- [ ] 3: video: babak, bingkai, pembinaan semula
+- [x] 3: video: babak, bingkai, pembinaan semula
 - [ ] 4: audio
 - [ ] 5: cloud pilihan
 - [ ] 6: pengoptimuman pada PC sebenar

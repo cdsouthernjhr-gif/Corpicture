@@ -123,7 +123,7 @@ $tools = @(
             if ($i) { @{ version = "$($i.displayName) $($i.installationVersion)"; path = $i.installationPath } }
         }
     }
-    Get-ToolInfo 'FFmpeg' 'Reads and writes video and audio.' {
+    Get-ToolInfo 'FFmpeg' 'Reads and writes video. The app brings its own copy, so a separate one is not needed.' {
         $c = Get-Command ffmpeg -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($c) { @{ version = (@(Invoke-Version $c.Source @('-version'))[0]); path = $c.Source } }
     }

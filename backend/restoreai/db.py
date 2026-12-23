@@ -4,7 +4,6 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = 1
 SCHEMA = """
 CREATE TABLE projects (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
@@ -45,6 +44,22 @@ CREATE TABLE application_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX jobs_by_status ON restoration_jobs(status, id);
 """
 
+# Version 2: video. The two dropped tables were never used by version 1.
+SCHEMA_2 = """
+DROP TABLE scene_segments;
+DROP TABLE video_frames;
+CREATE TABLE scene_segments (
+    id INTEGER PRIMARY KEY, media_id INTEGER NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+    start INTEGER NOT NULL, end INTEGER NOT NULL, excluded INTEGER NOT NULL DEFAULT 0, settings TEXT);
+CREATE TABLE video_frames (
+    id INTEGER PRIMARY KEY, media_id INTEGER NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+    frame_index INTEGER NOT NULL, restored_path TEXT NOT NULL, UNIQUE (media_id, frame_index));
+ALTER TABLE media_files ADD COLUMN info TEXT;
+ALTER TABLE media_files ADD COLUMN frame_of INTEGER REFERENCES media_files(id) ON DELETE SET NULL;
+ALTER TABLE media_files ADD COLUMN frame_index INTEGER;
+"""
+VERSIONS = [SCHEMA, SCHEMA_2]
+
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -58,10 +73,10 @@ class Database:
         self._con.execute("PRAGMA journal_mode=WAL")
         self._con.execute("PRAGMA foreign_keys=ON")
         version = self._con.execute("PRAGMA user_version").fetchone()[0]
-        if version > SCHEMA_VERSION:
+        if version > len(VERSIONS):
             raise RuntimeError(f"{path} was made by a newer version of RestoreAI Studio")
-        if version == 0:
-            self._con.executescript(f"BEGIN;{SCHEMA};PRAGMA user_version={SCHEMA_VERSION};COMMIT;")
+        for n, script in enumerate(VERSIONS[version:], version + 1):
+            self._con.executescript(f"BEGIN;{script};PRAGMA user_version={n};COMMIT;")
 
     def execute(self, sql, *args):
         """Runs one statement; returns the new row id for an INSERT."""

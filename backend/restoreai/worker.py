@@ -9,7 +9,8 @@ import os
 import sys
 import time
 
-from .inference_probe import DML
+from .inference_probe import CPU, DML
+from .tasks import MODELS, TASKS
 
 EXIT_PROVIDER = 3  # the GPU could not run the model; the backend retries on the CPU
 
@@ -18,22 +19,24 @@ def send(**message):
     print(json.dumps(message), flush=True)
 
 
-def open_session(job, task):
+def open_session(job, name):
     import onnxruntime as ort
 
     opts = ort.SessionOptions()
     opts.log_severity_level = 3
-    if job["provider"] == DML:
+    options = MODELS[name]
+    provider = job["provider"] if options.gpu else CPU
+    if provider == DML:
         opts.enable_mem_pattern = False
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     else:
         opts.intra_op_num_threads = job["threads"]
-    if task.low_memory:
+    if options.low_memory:
         opts.enable_cpu_mem_arena = False
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
-    session = ort.InferenceSession(job["model_path"], opts, providers=[job["provider"]])
-    if job["provider"] not in session.get_providers():
-        raise RuntimeError(f"{job['provider']} is not available")
+    session = ort.InferenceSession(job["models"][name], opts, providers=[provider])
+    if provider not in session.get_providers():
+        raise RuntimeError(f"{provider} is not available")
     return session
 
 
@@ -44,19 +47,17 @@ def main():
 
     from . import parent
     from .imaging import JobError
-    from .tasks import TASKS
 
     parent.watch(job["parent_pid"], lambda: os._exit(4))
     proc = psutil.Process()
     try:
         task = TASKS[job["type"]]
-        session = None
-        if task.model:
-            try:
-                session = open_session(job, task)
-            except Exception as e:
-                send(error=f"Cannot start the AI model: {e}")
-                return EXIT_PROVIDER
+        try:
+            sessions = {name: open_session(job, name) for name in job["models"]}
+        except Exception as e:
+            send(error=f"Cannot start the AI model: {e}")
+            return EXIT_PROVIDER
+        session = sessions if task.video else next(iter(sessions.values()), None)
 
         def check():
             used = proc.memory_info().rss
@@ -72,7 +73,7 @@ def main():
             rate = (done - first[0]) / seconds if seconds > 0 else 0
             send(done=done, total=total, eta=round((total - done) / rate) if rate else None)
 
-        path = task.module.run(session, job, progress, check)
+        path = task.run(session, job, progress, check)
         mem = proc.memory_info()
         send(output=str(path), stats={"seconds": round(time.perf_counter() - start, 1),
                                       "peak_ram_mb": round(getattr(mem, "peak_wset", mem.rss) / 1e6),

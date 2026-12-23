@@ -26,6 +26,12 @@ class DashboardPage extends StatelessWidget {
     return PageFrame(
       title: 'Dashboard',
       actions: [
+        FilledButton.tonalIcon(
+          onPressed: () => state.go(videoPage),
+          icon: const Icon(Icons.video_file_outlined),
+          label: const Text('Restore a video'),
+        ),
+        const SizedBox(width: 10),
         FilledButton.icon(
           onPressed: () async {
             await pickPhoto(context, state);
@@ -133,7 +139,7 @@ class ProjectsPage extends StatelessWidget {
               children: [
                 ListTile(
                   title: Text('${p['name']}'),
-                  subtitle: Text('Photos: ${p['media_count']}  ·  Jobs: ${p['job_count']}'),
+                  subtitle: Text('Files: ${p['media_count']}  ·  Jobs: ${p['job_count']}'),
                   selected: p['id'] == state.projectId,
                   onTap: () => attempt(context, () => state.openProject(p['id'] as int)),
                   trailing: PopupMenuButton<String>(
@@ -171,23 +177,28 @@ class ProjectsPage extends StatelessWidget {
                   for (final m in ((state.project?['media'] as List?) ?? []).cast<Json>())
                     ListTile(
                       dense: true,
-                      leading: const Icon(Icons.photo_outlined),
+                      leading: Icon(m['kind'] == 'video' ? Icons.movie_outlined : Icons.photo_outlined),
                       title: Text(fileName(m['path'] as String)),
                       subtitle: Text('${m['width']} × ${m['height']}'),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          for (final (label, page) in [
-                            ('Restore', restorePage),
-                            ('Color', colorizePage),
-                            ('Faces', facePage),
-                            ('Upscale', upscalePage),
-                          ])
+                          for (final (label, page)
+                              in m['kind'] == 'video'
+                                  ? const [('Restore', videoPage), ('Scenes', videoPage + 1), ('Frames', framesPage)]
+                                  : const [
+                                      ('Restore', restorePage),
+                                      ('Color', colorizePage),
+                                      ('Faces', facePage),
+                                      ('Upscale', upscalePage),
+                                    ])
                             TextButton(
-                              onPressed: () {
-                                state.selectMedia(m['id'] as int);
+                              onPressed: () => attempt(context, () async {
+                                final id = m['id'] as int;
+                                m['kind'] == 'video' ? await state.selectVideo(id) : state.selectMedia(id);
                                 state.go(page);
-                              },
+                                return null;
+                              }),
                               child: Text(label),
                             ),
                         ],

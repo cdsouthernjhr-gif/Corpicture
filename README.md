@@ -10,11 +10,13 @@ Aplikasi Windows untuk memulihkan media lama dengan AI. Semua pemprosesan berlak
 | Baiki calar, koyak dan lubang dengan berus (LaMa) | Berfungsi selepas model 93 MB dimuat turun |
 | Bersihkan bunyi, kabur ringan dan blok JPEG | Berfungsi |
 | Warnakan foto hitam putih (DDColor) | Berfungsi selepas model 135 MB dimuat turun; warna ialah anggaran |
+| Video: kurangkan bunyi, kelipan, goyangan dan warna pudar; tajamkan; tukar saiz | Berfungsi, laju |
+| Video: bina semula butiran dan warnakan dengan AI | Berfungsi, sangat perlahan; gunakan pada babak terpilih |
+| Editor babak dan editor bingkai | Berfungsi |
 | Projek, baris gilir, batal, sambung semula | Berfungsi |
 | Pemeriksaan perkakasan, CPU/Intel GPU automatik | Berfungsi; Intel GPU belum diuji pada perkakasan sebenar |
 | Pemulihan wajah (GFPGAN) | Berfungsi selepas model 340 MB dimuat turun; wajah yang sangat kabur boleh menjadi orang lain |
 | Tukar warna kawasan dengan berus | Berfungsi |
-| Video, babak, bingkai | Phase 3 |
 | Audio | Phase 4 |
 | Cloud pilihan | Phase 5 |
 | Pemasang Windows | Phase 7 |
@@ -44,4 +46,4 @@ Jalankan skrip dengan `powershell -ExecutionPolicy Bypass -File <skrip>`.
 
 Ujian: `python -m pytest tests` untuk backend, dan `flutter test` dalam folder `app` untuk antara muka.
 
-Lihat juga [laporan Phase 0](docs/PHASE0_REPORT.md), [nota Phase 1](docs/PHASE1.md) dan [nota Phase 2](docs/PHASE2.md).
+Lihat juga [laporan Phase 0](docs/PHASE0_REPORT.md), [nota Phase 1](docs/PHASE1.md), [nota Phase 2](docs/PHASE2.md) dan [nota Phase 3](docs/PHASE3.md).

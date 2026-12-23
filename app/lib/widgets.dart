@@ -18,13 +18,22 @@ const statusColors = {
 
 String fileName(String path) => path.split(RegExp(r'[\\/]')).last;
 
-String shortTime(num seconds) => seconds < 90 ? '${seconds.round()} s' : '${(seconds / 60).round()} min';
+String shortTime(num seconds) => seconds < 90
+    ? '${seconds.round()} s'
+    : seconds < 5400
+    ? '${(seconds / 60).round()} min'
+    : '${(seconds / 3600).toStringAsFixed(1)} h';
+
+String longTime(num seconds) => seconds < 1 ? '1 s' : shortTime(seconds);
 
 String jobTitle(Json job) => switch (job['type']) {
   'photo_repair' => 'Repair damage',
   'photo_colorize' => 'Add color',
   'photo_tint' => 'Change colors',
   'photo_face' => 'Restore faces',
+  'video_scenes' => 'Find scenes',
+  'video_preview' => 'Preview a frame',
+  'video_restore' => 'Restore video',
   _ => job['params']['scale'] == 1 ? 'Clean' : 'Upscale ${job['params']['scale']}x',
 };
 
@@ -234,7 +243,8 @@ class StatusText extends StatelessWidget {
 }
 
 class JobTile extends StatelessWidget {
-  const JobTile({super.key, required this.job, required this.state});
+  const JobTile({super.key, required this.job, required this.state, this.compact = false});
+  final bool compact; // for narrow places: buttons below the text
   final Json job;
   final AppState state;
 
@@ -255,9 +265,14 @@ class JobTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
-        child: Row(
+        child: Flex(
+          direction: compact ? Axis.vertical : Axis.horizontal,
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          crossAxisAlignment: compact ? CrossAxisAlignment.start : CrossAxisAlignment.center,
           children: [
-            Expanded(
+            Flexible(
+              flex: compact ? 0 : 1,
+              fit: compact ? FlexFit.loose : FlexFit.tight,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -296,6 +311,8 @@ class JobTile extends StatelessWidget {
                 onPressed: () => attempt(context, () => state.resumeJob(id)),
                 child: Text(status == 'interrupted' ? 'Resume' : 'Try again'),
               ),
+            if (status == 'running' && job['type'] == 'video_restore')
+              TextButton(onPressed: () => attempt(context, () => state.pauseJob(id)), child: const Text('Pause')),
             if (['queued', 'running', 'interrupted'].contains(status))
               TextButton(onPressed: () => attempt(context, () => state.cancelJob(id)), child: const Text('Cancel')),
           ],

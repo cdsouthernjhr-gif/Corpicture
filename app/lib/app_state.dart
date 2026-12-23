@@ -11,7 +11,7 @@ typedef Json = Map<String, dynamic>;
 List<Json> _list(dynamic v) => (v as List).cast<Json>();
 
 /// Positions in the menu, for buttons that open a tool.
-const restorePage = 1, colorizePage = 2, facePage = 3, upscalePage = 4;
+const restorePage = 1, colorizePage = 2, facePage = 3, upscalePage = 4, videoPage = 5, framesPage = 7;
 
 /// One brush stroke in photo pixels. The backend draws the same strokes.
 class Stroke {
@@ -47,6 +47,50 @@ class DamageMarks {
   };
 }
 
+const _sceneSettings = <String, dynamic>{
+  'denoise': 1,
+  'deblock': false,
+  'fade': 0.5,
+  'deflicker': false,
+  'stabilize': false,
+  'sharpen': 0.3,
+  'brightness': 0,
+  'contrast': 0,
+  'saturation': 0,
+  'warmth': 0,
+  'enhance': false,
+  'colorize': 0,
+};
+
+/// The open video with its scenes, and what the user chose for it.
+class VideoData {
+  VideoData(this.id);
+  final int id;
+  String path = '';
+  Json info = {};
+  List<Json> scenes = [];
+  List<int> fixed = [];
+  int frame = 0;
+  int revision = 0; // goes up when a frame was repaired, so pictures are loaded again
+  Json options = {'settings': _sceneSettings, 'height': null, 'fps_factor': 1, 'only_selected': false};
+  int? previewFrame;
+  String? previewOptions;
+
+  int get frames => info['frames'] as int;
+  double get fps {
+    final p = (info['fps'] as String).split('/').map(double.parse).toList();
+    return p.length == 2 ? p[0] / p[1] : p[0];
+  }
+
+  String get rate => '${fps.toStringAsFixed(fps == fps.roundToDouble() ? 0 : 2)} fps';
+
+  String time(int frame) {
+    final t = frame / fps, m = t ~/ 60;
+    final rest = (t - m * 60).toStringAsFixed(2).padLeft(5, '0');
+    return m < 60 ? '$m:$rest' : '${m ~/ 60}:${'${m % 60}'.padLeft(2, '0')}:$rest';
+  }
+}
+
 /// Everything the pages show. The backend is the source of truth.
 class AppState extends ChangeNotifier {
   Api? api;
@@ -58,13 +102,21 @@ class AppState extends ChangeNotifier {
   Json hardware = {}, stats = {}, settings = {};
   int? projectId;
   Json? project;
-  int? mediaId;
+  int? mediaId; // the open photo
+  int? videoId;
+  final _videos = <int, VideoData>{};
+  final _thumbs = <(int, int, int), Future<String?>>{};
+  Map<int, Completer<String?>> _wanted = {};
   final _marks = <int, DamageMarks>{};
   bool recolor = false; // the colorization page shows the manual tool
   Timer? _timer;
   bool _disposed = false;
 
   Json? get media => _list(project?['media'] ?? []).where((m) => m['id'] == mediaId).firstOrNull;
+  VideoData? get video => switch (_videos[videoId]) {
+    final v? when v.info.isNotEmpty => v,
+    _ => null,
+  };
   DamageMarks marksFor(int id) => _marks.putIfAbsent(id, DamageMarks.new);
   Json? modelById(String id) => models.where((m) => m['id'] == id).firstOrNull;
   Json? get activeJob => jobs.where((j) => j['status'] == 'running').firstOrNull;
@@ -125,6 +177,9 @@ class AppState extends ChangeNotifier {
         final job = e['job'] as Json;
         final i = jobs.indexWhere((j) => j['id'] == job['id']);
         i < 0 ? jobs.insert(0, job) : jobs[i] = job;
+        if (job['type'] == 'video_scenes' && job['status'] == 'done' && job['media_id'] == videoId) {
+          unawaited(loadVideo().catchError((Object e) => debugPrint('video: $e')));
+        }
       case 'progress':
         final i = jobs.indexWhere((j) => j['id'] == e['id']);
         if (i >= 0) jobs[i] = {...jobs[i], 'progress': e['progress'], 'eta': e['eta']};
@@ -187,16 +242,19 @@ class AppState extends ChangeNotifier {
     if (projectId != null) {
       final exists = projects.any((p) => p['id'] == projectId);
       project = exists ? await api!.send('GET', '/projects/$projectId') as Json : null;
-      if (!exists) projectId = mediaId = null;
+      if (!exists) projectId = mediaId = videoId = null;
     }
     _changed();
   }
 
   Future<void> openProject(int id) async {
     projectId = id;
-    mediaId = null;
+    mediaId = videoId = null;
     await _loadProjects();
-    mediaId = _list(project?['media'] ?? []).lastOrNull?['id'] as int?;
+    final media = _list(project?['media'] ?? []);
+    mediaId = media.where((m) => m['kind'] != 'video').lastOrNull?['id'] as int?;
+    final v = media.where((m) => m['kind'] == 'video').lastOrNull?['id'] as int?;
+    if (v != null) await selectVideo(v);
     _changed();
   }
 
@@ -228,12 +286,133 @@ class AppState extends ChangeNotifier {
 
   Future<void> exportProject(int id, String path) => api!.send('POST', '/projects/$id/export', {'path': path});
 
-  Future<void> addPhoto(String path) async {
+  Future<void> addMedia(String path) async {
     if (projectId == null) await createProject('My photos');
     final m = await api!.send('POST', '/projects/$projectId/media', {'path': path}) as Json;
     await _loadProjects();
-    selectMedia(m['id'] as int);
+    final id = m['id'] as int;
+    m['kind'] == 'video' ? await selectVideo(id) : selectMedia(id);
   }
+
+  // --- video ---
+
+  Future<void> selectVideo(int id) async {
+    videoId = id;
+    _videos.putIfAbsent(id, () => VideoData(id));
+    _changed();
+    await loadVideo();
+  }
+
+  Future<void> loadVideo() async {
+    final v = _videos[videoId]!;
+    final d = await api!.send('GET', '/media/${v.id}/video') as Json;
+    v
+      ..path = d['path'] as String
+      ..info = d['info'] as Json
+      ..scenes = _list(d['scenes'])
+      ..fixed = (d['fixed'] as List).cast<int>();
+    if (v.frame >= v.frames) v.frame = 0;
+    _changed();
+  }
+
+  Future<void> findScenes() => api!.send('POST', '/media/$videoId/scenes/find');
+
+  void showFrame(int n) {
+    video!.frame = n;
+    _changed();
+  }
+
+  void setVideoOption(String key, Object? value) {
+    video!.options = {...video!.options, key: value};
+    _changed();
+  }
+
+  Future<Json> frame(int id, int n) async => await api!.send('GET', '/media/$id/frames/$n') as Json;
+
+  /// A small picture of a frame. Requests of the same moment are sent together.
+  Future<String?> thumb(VideoData v, int n) => _thumbs.putIfAbsent((v.id, v.revision, n), () {
+    if (_wanted.isEmpty) {
+      scheduleMicrotask(() async {
+        final wanted = _wanted;
+        _wanted = {};
+        final all = wanted.keys.toList();
+        for (var i = 0; i < all.length; i += 60) {
+          final part = all.skip(i).take(60);
+          var paths = <int, String>{};
+          try {
+            final r = _list(await api!.send('GET', '/media/${v.id}/thumbs?frames=${part.join(',')}'));
+            paths = {for (final t in r) t['frame'] as int: t['path'] as String};
+          } catch (e) {
+            debugPrint('thumbs: $e'); // shown as an empty picture
+          }
+          for (final f in part) {
+            wanted[f]!.complete(paths[f]);
+          }
+        }
+      });
+    }
+    return (_wanted[n] = Completer<String?>()).future;
+  });
+
+  Future<void> _scenes(String method, String path, Object? body) async {
+    final v = video!;
+    v.scenes = _list(await api!.send(method, '/media/${v.id}/scenes$path', body));
+    _changed();
+  }
+
+  Future<void> changeScenes(Json body) => _scenes('PUT', '', body);
+  Future<void> splitScene(int frame) => _scenes('POST', '/split', {'frame': frame});
+  Future<void> mergeScene(int id) => _scenes('POST', '/$id/merge', null);
+
+  void _setFixed(VideoData v, dynamic answer) {
+    v.fixed = ((answer as Json)['fixed'] as List).cast<int>();
+    v.revision++;
+    _changed();
+  }
+
+  Future<void> fixFrames(Json body) async {
+    final v = video!;
+    _setFixed(v, await api!.send('PUT', '/media/${v.id}/frames', body));
+  }
+
+  Future<void> resetFrames(int start, int end) async {
+    final v = video!;
+    _setFixed(v, await api!.send('POST', '/media/${v.id}/frames/reset', {'start': start, 'end': end}));
+  }
+
+  /// Opens one frame in the photo tools.
+  Future<void> editFrame(int n) async {
+    final m = await api!.send('POST', '/media/$videoId/frames/$n/edit') as Json;
+    await _loadProjects();
+    selectMedia(m['id'] as int);
+    go(restorePage);
+  }
+
+  /// Puts a repaired picture back into its video.
+  Future<void> useInVideo(String path) async {
+    final m = media!, n = m['frame_index'] as int;
+    await selectVideo(m['frame_of'] as int);
+    await fixFrames({'start': n, 'end': n + 1, 'path': path});
+    showFrame(n);
+    go(framesPage);
+  }
+
+  /// Everything a time estimate depends on.
+  String videoOptionsKey(VideoData v) => jsonEncode([
+    v.options,
+    for (final s in v.scenes) [s['excluded'], s['settings']],
+  ]);
+
+  Future<void> previewVideo() async {
+    final v = video!;
+    v
+      ..previewFrame = v.frame
+      ..previewOptions = videoOptionsKey(v);
+    await api!.send('POST', '/media/${v.id}/preview', {...v.options, 'frame': v.frame});
+  }
+
+  Future<void> restoreVideo() => api!.send('POST', '/media/$videoId/restore', video!.options);
+  Future<void> pauseJob(int id) => api!.send('POST', '/jobs/$id/pause');
 
   Future<void> startJob(String type, Json params) =>
       api!.send('POST', '/jobs', {'media_id': mediaId, 'type': type, 'params': params});
