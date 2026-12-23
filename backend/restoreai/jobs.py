@@ -178,7 +178,7 @@ class JobQueue:
         profile = s.profile
         if profile == "auto":
             profile = self.hardware.latest().get("recommended_profile", "lite")
-        spec = {"type": job["type"], "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
+        spec = {"parent_pid": os.getpid(), "type": job["type"], "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
                 "scale": job["params"]["scale"], "tile": TILES[profile], "model_path": str(MODEL),
                 "threads": s.threads or psutil.cpu_count(logical=False) or 1, "ram_limit": int(s.ram_limit_gb * GB)}
         provider = self._provider(s)

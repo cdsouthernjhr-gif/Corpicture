@@ -15,7 +15,7 @@
 ## Keputusan reka bentuk
 
 - **Keselamatan API:** token rawak baharu setiap kali aplikasi dibuka. Laman web dan program lain tidak boleh menggunakan API tanpa token itu.
-- **Aplikasi ditutup atau ranap:** backend dan pekerja AI berhenti sendiri. Kerja ditanda `interrupted` dan boleh disambung dari tile terakhir yang disimpan (setiap 5 saat).
+- **Aplikasi ditutup atau ranap:** backend dan pekerja AI berhenti sendiri dalam beberapa saat (mereka memantau ID proses induk). Kerja ditanda `interrupted` dan boleh disambung dari tile terakhir yang disimpan (setiap 5 saat).
 - **GPU gagal:** kerja diteruskan pada CPU dan sebabnya dipaparkan.
 - **Hasil tidak pernah menimpa fail:** nama baharu dipilih jika nama itu sudah ada.
 - **RAM:** kerja ditolak dengan penjelasan jika anggarannya melebihi had atau RAM yang kosong. Pekerja juga berhenti jika had dilampaui.

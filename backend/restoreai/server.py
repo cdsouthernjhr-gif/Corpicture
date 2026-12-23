@@ -1,17 +1,17 @@
 """Starts the backend. The desktop app runs:  python -m restoreai.server
 
-The first line on stdout is JSON with the port and token. The backend stops when its
-stdin closes, so it never stays behind after the app ends.
+The first line on stdout is JSON with the port and token. RESTOREAI_PARENT_PID names the
+app's process; the backend stops when that process is gone.
 """
 import json
 import os
 import secrets
 import socket
 import sys
-import threading
 
 import uvicorn
 
+from . import parent
 from .api import create_app
 from .db import Database
 from .jobs import JobQueue
@@ -54,11 +54,8 @@ def main():
     server = uvicorn.Server(uvicorn.Config(create_app(data, token), log_level="warning", access_log=False,
                                            timeout_graceful_shutdown=3))
 
-    def watch_parent():
-        sys.stdin.read()
-        server.should_exit = True
-
-    threading.Thread(target=watch_parent, daemon=True).start()
+    if os.environ.get("RESTOREAI_PARENT_PID"):
+        parent.watch(int(os.environ["RESTOREAI_PARENT_PID"]), lambda: setattr(server, "should_exit", True))
     sock.listen()
     print(json.dumps({"port": sock.getsockname()[1], "token": token}), flush=True)
     server.run(sockets=[sock])

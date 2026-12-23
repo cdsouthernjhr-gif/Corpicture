@@ -1,13 +1,12 @@
 """Runs one AI job in its own process, so a crash cannot take the app down and all
 model memory is returned to Windows when the job ends.
 
-Reads the job as one JSON line on stdin and writes JSON lines to stdout. When stdin
-closes, the backend is gone and the worker stops.
+Reads the job as one JSON line on stdin and writes JSON lines to stdout. It stops when
+the backend is gone.
 """
 import json
 import os
 import sys
-import threading
 import time
 
 EXIT_PROVIDER = 3  # the GPU could not run the model; the backend retries on the CPU
@@ -20,17 +19,12 @@ def send(**message):
 def main():
     job = json.loads(sys.stdin.readline())
 
-    def watch_parent():
-        sys.stdin.read()
-        os._exit(4)
-
-    threading.Thread(target=watch_parent, daemon=True).start()
-
     import psutil
 
-    from . import upscale
+    from . import parent, upscale
     from .inference_probe import DML
 
+    parent.watch(job["parent_pid"], lambda: os._exit(4))
     proc = psutil.Process()
     try:
         if job["type"] != "photo_upscale":

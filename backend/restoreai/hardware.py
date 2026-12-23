@@ -21,7 +21,7 @@ def _windows_report():
         p = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
              str(SCRIPTS / "hardware_report.ps1"), "-OutDir", out],
-            capture_output=True, text=True, errors="replace", timeout=180,
+            capture_output=True, text=True, errors="replace", timeout=180, stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW)
         if p.returncode:
             raise RuntimeError(f"hardware_report.ps1 failed: {p.stderr.strip()[-500:]}")

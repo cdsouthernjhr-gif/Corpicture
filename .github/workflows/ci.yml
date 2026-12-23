@@ -21,9 +21,10 @@ jobs:
           $out = powershell -ExecutionPolicy Bypass -File scripts\install_dependencies.ps1
           if ("$out" -notmatch 'already installed') { throw "$out" }
       - run: powershell -ExecutionPolicy Bypass -File scripts\verify_environment.ps1 -Yes
-      - run: |
+      - timeout-minutes: 6
+        run: |
           .venv\Scripts\python -m pip install -q pytest httpx
-          .venv\Scripts\python -m pytest -q tests --durations=5
+          .venv\Scripts\python -m pytest -v tests --durations=5 -o faulthandler_timeout=100
   app:
     runs-on: windows-latest
     timeout-minutes: 30

@@ -64,7 +64,8 @@ def probe(provider, model, ref_dir, timeout=180):
     cmd = [sys.executable, os.path.abspath(__file__), "--child", provider,
            "--model", str(model), "--ref", str(ref_dir)]
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"provider": provider, "ok": False, "error": f"no answer after {timeout} s"}
     try:

@@ -246,19 +246,23 @@ def test_recommended_profile():
     assert hardware.recommend_profile(report(4, True, 8)) == "lite"
 
 
-def start_server(data):
+def start_server(data, parent_pid):
     import os
     p = subprocess.Popen([sys.executable, "-m", "restoreai.server"], cwd=BACKEND, text=True,
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "RESTOREAI_DATA": str(data)})
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "RESTOREAI_DATA": str(data),
+                                                                     "RESTOREAI_PARENT_PID": str(parent_pid)})
     return p, json.loads(p.stdout.readline())
 
 
 def test_server_process_starts_once_and_stops_with_its_parent(tmp_path):
-    p, ready = start_server(tmp_path)
+    app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    p, ready = start_server(tmp_path, app.pid)
     assert ready["port"] and ready["token"]
-    second, answer = start_server(tmp_path)
+    second, answer = start_server(tmp_path, app.pid)
     assert "already running" in answer["error"] and second.wait(20) == 5
-    p.stdin.close()
+    assert p.poll() is None
+    app.kill()
+    app.wait()
     assert p.wait(30) == 0
 
 

@@ -58,8 +58,8 @@ class HttpApi implements Api {
   }
 }
 
-/// Finds and starts the Python backend. It stops by itself when this app ends,
-/// because its stdin then closes.
+/// Finds and starts the Python backend. It watches this app's process id and
+/// stops by itself when the app ends.
 class BackendProcess {
   BackendProcess._(this.process, this.api, this.errors);
   final Process process;
@@ -97,7 +97,7 @@ class BackendProcess {
       findPython(root),
       ['-m', 'restoreai.server'],
       workingDirectory: '${root.path}/backend',
-      environment: {'PYTHONIOENCODING': 'utf-8', 'PYTHONDONTWRITEBYTECODE': '1'},
+      environment: {'PYTHONIOENCODING': 'utf-8', 'PYTHONDONTWRITEBYTECODE': '1', 'RESTOREAI_PARENT_PID': '$pid'},
     );
     final errors = <String>[];
     process.stderr.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter()).listen((line) {
