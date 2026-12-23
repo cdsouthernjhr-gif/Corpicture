@@ -216,12 +216,13 @@ def photos(t):
         t.pair(f"cracks_{seed}", broken, shown)
         results.append(score(found, truth))
     part, right = np.mean(results, 0)
+    t.last = {}  # no job yet
     t.note("Photo", "Cracks found by itself", part > 0.7 and right > 0.6, f"{part:.0%} of the drawn cracks found; {right:.0%} of the marks are right")
     if t.has("lama-opencv"):
         for name in ("scratch_a", "scratch_b", "scratch_d"):
             a = rgb(src / f"{name}.png")
-            b = rgb(t.photo(src / f"{name}.png", "photo_repair", {"auto": True, "sensitivity": 0.7}))
-            marked = repair.find_damage(a, 0.7) > 0
+            b = rgb(t.photo(src / f"{name}.png", "photo_repair", {"auto": True, "sensitivity": 0.5}))
+            marked = repair.find_damage(a, 0.5) > 0
             changed = (a != b).any(2)
             near = cv2.dilate(marked.astype(np.uint8), np.ones((41, 41))) > 0
             t.pair(name, a, b)

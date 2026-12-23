@@ -6,7 +6,7 @@ Buka **Photo Restoration**, pilih foto, kemudian pilih tab:
 
 | Tab | Fungsi |
 |---|---|
-| Restore | Bersihkan foto; tanda calar dengan berus dan baiki |
+| Restore | Bersihkan foto; tanda calar dengan berus, atau hidupkan **Find scratches and cracks**, semak tanda merah, kemudian baiki |
 | Color | Natural, Soft, Vivid, atau laras sendiri. Warna ialah anggaran AI |
 | Faces | Pilih wajah yang hendak diperjelas. Wajah sangat kabur boleh menjadi orang lain |
 | Upscale | 2x–4x, HD, Full HD, 4K atau saiz sendiri, dengan atau tanpa kadar asal |

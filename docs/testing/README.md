@@ -12,11 +12,12 @@
 
 ## Media sebenar pada Windows
 
-Diukur oleh `tests/acceptance.py`, 25 daripada 25 lulus. Sampel ialah fail awam daripada projek lain, dimuat turun semasa ujian. *RAM* ialah puncak proses kerja.
+Diukur oleh `tests/acceptance.py`, 26 daripada 26 lulus. Sampel ialah fail awam daripada projek lain, dimuat turun semasa ujian. *RAM* ialah puncak proses kerja.
 
 | Ujian | Keputusan | Masa | RAM |
 |---|---|---|---|
-| Foto lama bercalar (3 foto), calar dicari automatik | 3–10% foto ditanda dan dibaiki; piksel lain tidak berubah | 4–26 s | 765 MB |
+| Retakan dilukis pada 2 foto, dicari automatik | 93% ditemui; 90% tanda betul | – | – |
+| Foto lama bercalar (3 foto), calar dicari automatik | 4–10% foto ditanda dan dibaiki; piksel lain tidak berubah | 4–26 s | 765 MB |
 | Baiki calar dengan berus, dibandingkan dengan foto asal | Ralat turun dari 8.9 ke 21.6 dB PSNR | 34 s | 765 MB |
 | Foto 500×348 mampat, dibesarkan 2x | Ketajaman tepi 11.4 → 33.4 (asal 34.3) | 7 s | 123 MB |
 | Foto pudar, imbangan warna | Condong warna 39.9 → 16.0 | 0.1 s | 67 MB |
@@ -37,9 +38,21 @@ Desis dan dengung ditambah pada rakaman suara sebenar supaya hasilnya boleh diki
 
 Wajah (GFPGAN), pada Linux sahaja: 2 wajah ditemui, ketajaman 8.3 → 12.6, keserupaan dengan wajah asal 0.96 SSIM, 4 s.
 
+## Pengesanan calar: lama dan baharu
+
+Retakan bengkok dan bercabang dilukis pada lima foto yang elok, jadi tempat sebenarnya diketahui. Tetapan *Normal*.
+
+| | Kaedah lama | Rangkaian kecil baharu |
+|---|---|---|
+| Retakan yang ditemui | 45% | 90% |
+| Tanda yang betul | 72% | 83% |
+| Foto elok yang tersilap ditanda | 1.6% | 0.6% |
+
+Retakan ini dilukis oleh program, walaupun bukan program yang melatih rangkaian itu. Retakan sebenar lebih pelbagai, jadi jangkakan hasil yang lebih rendah. Tetapan dan saiz kerja dipilih dengan foto yang sama. Pada PC ujian pengesanan mengambil kira-kira 1 saat dan 375 MB RAM.
+
 ## Apa yang dilihat dengan mata
 
-- **Calar automatik terlepas banyak retakan** pada foto yang rosak teruk, dan pada satu foto ia tersilap menganggap kilauan bibir sebagai calar lalu mengubahnya. Semak tanda sebelum memproses: padam yang salah dan tambah dengan berus.
+- **Calar automatik** kini membuang kebanyakan retakan pada tiga foto lama. Yang masih terlepas: retakan halus dan pudar, sebahagian calar lebar dan tompok permukaan yang tertanggal. Ia juga boleh menanda kain cerah, kolar, reben dan kening. Semak tanda sebelum memproses: padam yang salah dan tambah dengan berus.
 - Untuk retakan nipis dan lurus, tampalan biasa memberi PSNR lebih tinggi sedikit (22.6 dB) daripada AI (21.6 dB). AI tidak semestinya lebih tepat.
 - Foto yang dibesarkan kelihatan lebih tajam, tetapi AI mereka butiran. Dari segi keserupaan dengan foto asal ia sedikit di bawah pembesaran biasa (0.754 berbanding 0.778 SSIM).
 - Warna munasabah tetapi hanya tekaan: rumput hijau menjadi hijau kebiruan, topi putih menjadi krim.
@@ -69,7 +82,7 @@ Wajah (GFPGAN), pada Linux sahaja: 2 wajah ditemui, ketajaman 8.3 → 12.6, kese
 ## Isu yang belum selesai
 
 1. Semua yang disenaraikan di bawah *Belum pernah diuji*.
-2. Pengesanan calar automatik (lihat di atas).
+2. Calar automatik masih memerlukan semakan pengguna (lihat di atas), dan belum ada pada Android.
 3. Pemasang tidak ditandatangani, jadi SmartScreen memberi amaran.
 4. Penyegerakan projek dan pengedaran model melalui Cloud belum dibina.
 

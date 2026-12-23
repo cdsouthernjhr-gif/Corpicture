@@ -78,6 +78,39 @@
       "limits": "Misses profiles and covered faces."
     },
     {
+      "id": "scratch-finder-1",
+      "name": "Scratch finder",
+      "version": "1",
+      "source": "Made for this project with tools/scratch_model",
+      "license": "Same as this project",
+      "commercial_use": "yes",
+      "file_size_bytes": 2378575,
+      "sha256": "1a91971b4002761f29e7e7883949e9cc0cf0003a0dc4b188bdbf91c6dc43606a",
+      "input": "photo, up to 1024 px",
+      "output": "chance of damage for each pixel",
+      "hardware": "64-bit CPU",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": {
+        "1024x1024": 375
+      },
+      "status": "tested_cpu",
+      "notes": "Trained for 75 minutes on a CPU, on 1,740 CC BY 2.0 photos from Open Images that a program damaged.",
+      "bundled_file": "models/bundled/scratch-finder-1.onnx",
+      "bundled_sha256": "1a91971b4002761f29e7e7883949e9cc0cf0003a0dc4b188bdbf91c6dc43606a",
+      "tasks": [
+        "scratch_detection"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 400,
+      "quality": "Finds bent and branching cracks, scratches and dust",
+      "limits": "Misses faint cracks and can mark bright cloth or edges, so the marks must be checked."
+    },
+    {
       "id": "realesrgan-x4plus",
       "name": "Real-ESRGAN x4plus",
       "version": "v0.1.0",

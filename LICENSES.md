@@ -8,6 +8,7 @@ Projek ini dibina untuk **kegunaan sendiri, bukan komersial**. Semak semula sena
 |---|---|---|---|
 | Real-ESRGAN general x4v3 | BSD-3-Clause | Ya | |
 | YuNet | MIT | Ya | |
+| Scratch finder | Projek ini | Ya | Dilatih sendiri dengan foto CC BY 2.0 daripada Open Images; `tools/scratch_model/photos.py` menyenaraikan pengarangnya |
 | Real-ESRGAN x4plus | BSD-3-Clause | Tidak | Belum boleh dipasang |
 | LaMa (OpenCV) | Apache-2.0 untuk kod | Tidak; dimuat turun dengan izin | Lesen berat model perlu disahkan sebelum kegunaan komersial |
 | DDColor tiny | Apache-2.0 | Tidak; dimuat turun dengan izin | |

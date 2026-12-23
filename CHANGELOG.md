@@ -4,6 +4,7 @@
 
 - **Pemasang Windows:** pasang tanpa hak pentadbir, kemas kini tanpa menghilangkan projek, dan nyahpasang dari Settings.
 - **Android:** APK dan AAB boleh ditandatangani dengan kunci anda sendiri, supaya versi baharu boleh dipasang di atas versi lama.
+- **Calar automatik** kini menggunakan rangkaian kecil (2.4 MB, sudah ada dalam aplikasi) dan menemui retakan yang bengkok dan bercabang. Dalam ujian ia menemui 90% retakan, dahulu 45%. Mata dan mulut tidak lagi ditanda dengan sendirinya. Tanda masih perlu disemak.
 - Satu nombor versi untuk Windows, Android dan pelayan.
 - Ikon aplikasi baharu, daripada gambar anda (`assets/icon.jpg`).
 - Ujian penerimaan dengan foto lama, filem dan rakaman sebenar. [Keputusan](docs/testing/README.md)
