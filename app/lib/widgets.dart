@@ -20,6 +20,81 @@ String fileName(String path) => path.split(RegExp(r'[\\/]')).last;
 
 String shortTime(num seconds) => seconds < 90 ? '${seconds.round()} s' : '${(seconds / 60).round()} min';
 
+String jobTitle(Json job) => switch (job['type']) {
+  'photo_repair' => 'Repair damage',
+  'photo_colorize' => 'Add color',
+  _ => job['params']['scale'] == 1 ? 'Clean' : 'Upscale ${job['params']['scale']}x',
+};
+
+/// Asks before a model is downloaded. Nothing is downloaded without this.
+Future<void> askInstall(BuildContext context, AppState state, Json model) async {
+  final mb = ((model['file_size_bytes'] as num) / 1e6).round();
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text('Download ${model['name']}?'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$mb MB from ${Uri.parse(model['download_url'] as String).host}.'),
+            const SizedBox(height: 8),
+            Text('License: ${model['license']}'),
+            const SizedBox(height: 8),
+            const Text('After that it works without internet. Your photos are not sent.'),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text('Download $mb MB')),
+      ],
+    ),
+  );
+  if (yes == true && context.mounted) await attempt(context, () => state.installModel(model['id'] as String));
+}
+
+/// Download button, progress or error of one model.
+class ModelInstall extends StatelessWidget {
+  const ModelInstall({super.key, required this.model, required this.state});
+  final Json model;
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = model['progress'] as num?;
+    if (progress != null) {
+      return Row(
+        children: [
+          Expanded(child: LinearProgressIndicator(value: progress.toDouble())),
+          const SizedBox(width: 12),
+          Text('${(progress * 100).round()}%'),
+          TextButton(
+            onPressed: () => attempt(context, () => state.cancelInstall(model['id'] as String)),
+            child: const Text('Cancel'),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (model['install_error'] != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SelectableText('${model['install_error']}', style: TextStyle(color: statusColors['failed'])),
+          ),
+        FilledButton(
+          onPressed: () => askInstall(context, state, model),
+          child: Text('Download ${((model['file_size_bytes'] as num) / 1e6).round()} MB'),
+        ),
+      ],
+    );
+  }
+}
+
 /// Runs an action and shows its error or result at the bottom of the window.
 Future<void> attempt(BuildContext context, Future<Object?> Function() action) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -168,7 +243,7 @@ class JobTile extends StatelessWidget {
     final id = job['id'] as int;
     final muted = TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant);
     final details = [
-      'Upscale ${job['params']['scale']}x',
+      jobTitle(job),
       if (job['provider'] != null) job['provider'] == 'CPUExecutionProvider' ? 'CPU' : 'Intel GPU (DirectML)',
       if (stats != null) '${shortTime(stats['seconds'] as num)}, peak ${stats['peak_ram_mb']} MB RAM',
       if (status == 'running') '${((job['progress'] as num) * 100).round()}%',

@@ -21,7 +21,9 @@ jobs:
           $out = powershell -ExecutionPolicy Bypass -File scripts\install_dependencies.ps1
           if ("$out" -notmatch 'already installed') { throw "$out" }
       - run: powershell -ExecutionPolicy Bypass -File scripts\verify_environment.ps1 -Yes
-      - timeout-minutes: 6
+      - timeout-minutes: 8
+        env:
+          RESTOREAI_TEST_DOWNLOADS: '1'  # also test installing and running LaMa and DDColor
         run: |
           .venv\Scripts\python -m pip install -q pytest httpx
           .venv\Scripts\python -m pytest -v tests --durations=5 -o faulthandler_timeout=100

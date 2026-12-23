@@ -11,17 +11,20 @@ import psutil
 from . import settings as settings_mod
 from . import upscale
 from .db import now
-from .inference_probe import CPU, DML, MODEL
+from .imaging import JobError, load_image
+from .inference_probe import CPU, DML
 from .paths import BACKEND
 from .storage import GB, StorageError, TempStore
+from .tasks import TASKS
 
 TILES = {"lite": 128, "balanced": 256}
 UNFINISHED = ("queued", "running", "interrupted")  # these may still need their temporary files
 
 
 class JobQueue:
-    def __init__(self, db, hardware, data, notify):
-        self.db, self.hardware, self.data, self.notify = db, hardware, Path(data), notify
+    def __init__(self, db, hardware, models, data, notify):
+        self.db, self.hardware, self.models = db, hardware, models
+        self.data, self.notify = Path(data), notify
         self._wake = threading.Event()
         self._stop = False
         self._lock = threading.RLock()
@@ -126,7 +129,7 @@ class JobQueue:
             job_id = job["id"]
             try:
                 result = self._run(self.get(job_id))
-            except (StorageError, upscale.JobError) as e:
+            except (StorageError, JobError) as e:
                 result = {"error": str(e)}
             except Exception as e:
                 result = {"error": f"{type(e).__name__}: {e}"}
@@ -153,35 +156,40 @@ class JobQueue:
             self.db.log(status["status"], job_id, detail=status.get("error"))
             self._update(job_id, **status, **note, finished_at=now())
 
-    def _provider(self, s):
-        if s.provider == "cpu":
+    def _provider(self, s, task):
+        if s.provider == "cpu" or not task.gpu:
             return CPU
         tested = (self.hardware.latest()["inference"] or {}).get("selected")
         return DML if s.provider == "gpu" or tested == DML else CPU
 
     def _run(self, job):
         s = settings_mod.load(self.db)
-        img = upscale.load_image(job["source_path"])
+        task = TASKS[job["type"]]
+        model_path = self.models.path(task.model)
+        if not model_path:
+            raise JobError(f"This needs the {self.models.items[task.model]['name']} model. "
+                           "Install it, then try again.")
+        img = load_image(job["source_path"])
         h, w = img.shape[:2]
         del img
-        need = upscale.ram_bytes(w, h)
+        need = task.module.ram_bytes(w, h)
         if need > s.ram_limit_gb * GB:
-            raise upscale.JobError(f"This image needs about {need / GB:.1f} GB of memory, above the limit of "
+            raise JobError(f"This image needs about {need / GB:.1f} GB of memory, above the limit of "
                                    f"{s.ram_limit_gb:g} GB in Settings.")
         available = psutil.virtual_memory().available
         if need > available:
-            raise upscale.JobError(f"This image needs about {need / GB:.1f} GB of memory but only "
+            raise JobError(f"This image needs about {need / GB:.1f} GB of memory but only "
                                    f"{available / GB:.1f} GB is free. Close other programs and resume the job.")
-        temp = self.store().reserve(job["id"], upscale.temp_bytes(w, h))
+        temp = self.store().reserve(job["id"], upscale.temp_bytes(w, h) if task.module is upscale else 0)
         out_dir = Path(s.output_dir or self.data / "output") / f"project-{job['project_id']}"
 
         profile = s.profile
         if profile == "auto":
             profile = self.hardware.latest().get("recommended_profile", "lite")
-        spec = {"parent_pid": os.getpid(), "type": job["type"], "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
-                "scale": job["params"]["scale"], "tile": TILES[profile], "model_path": str(MODEL),
+        spec = {"parent_pid": os.getpid(), "id": job["id"], "type": job["type"], "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
+                "params": job["params"], "tile": TILES[profile], "model_path": str(model_path),
                 "threads": s.threads or psutil.cpu_count(logical=False) or 1, "ram_limit": int(s.ram_limit_gb * GB)}
-        provider = self._provider(s)
+        provider = self._provider(s, task)
         code, result = self._work(job["id"], {**spec, "provider": provider})
         if provider != CPU and "output" not in result and code != 1 and not self._stop \
                 and job["id"] not in self._cancelled:

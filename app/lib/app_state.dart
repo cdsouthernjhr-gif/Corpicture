@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 
@@ -7,6 +9,40 @@ import 'backend.dart';
 typedef Json = Map<String, dynamic>;
 
 List<Json> _list(dynamic v) => (v as List).cast<Json>();
+
+/// Positions in the menu, for buttons that open a tool.
+const restorePage = 1, colorizePage = 2, upscalePage = 4;
+
+/// One brush stroke in photo pixels. The backend draws the same strokes.
+class Stroke {
+  Stroke(this.width, this.erase, Offset start) : points = [start];
+  final double width;
+  final bool erase;
+  final List<Offset> points;
+
+  Json toJson() => {
+    'points': [
+      for (final p in points) ...[p.dx.roundToDouble(), p.dy.roundToDouble()],
+    ],
+    'width': width,
+    'erase': erase,
+  };
+}
+
+/// What the user marked as damaged on one photo. Kept while the app is open.
+class DamageMarks {
+  final strokes = <Stroke>[];
+  bool auto = false;
+  double sensitivity = 0.5;
+  Uint8List? suggestion;
+
+  bool get isEmpty => !auto && strokes.every((s) => s.erase);
+  Json toJson() => {
+    'auto': auto,
+    'sensitivity': sensitivity,
+    'strokes': [for (final s in strokes) s.toJson()],
+  };
+}
 
 /// Everything the pages show. The backend is the source of truth.
 class AppState extends ChangeNotifier {
@@ -20,10 +56,13 @@ class AppState extends ChangeNotifier {
   int? projectId;
   Json? project;
   int? mediaId;
+  final _marks = <int, DamageMarks>{};
   Timer? _timer;
   bool _disposed = false;
 
   Json? get media => _list(project?['media'] ?? []).where((m) => m['id'] == mediaId).firstOrNull;
+  DamageMarks marksFor(int id) => _marks.putIfAbsent(id, DamageMarks.new);
+  Json? modelById(String id) => models.where((m) => m['id'] == id).firstOrNull;
   Json? get activeJob => jobs.where((j) => j['status'] == 'running').firstOrNull;
   bool get busy => jobs.any((j) => j['status'] == 'running' || j['status'] == 'queued');
 
@@ -87,6 +126,8 @@ class AppState extends ChangeNotifier {
         if (i >= 0) jobs[i] = {...jobs[i], 'progress': e['progress'], 'eta': e['eta']};
       case 'hardware':
         unawaited(_loadHardware());
+      case 'models':
+        unawaited(_loadModels());
     }
     _changed();
   }
@@ -95,6 +136,40 @@ class AppState extends ChangeNotifier {
     hardware = await api!.send('GET', '/hardware') as Json;
     _changed();
   }
+
+  Future<void> _loadModels() async {
+    models = _list(await api!.send('GET', '/models'));
+    _changed();
+  }
+
+  Future<void> installModel(String id) async {
+    models = _list(await api!.send('POST', '/models/$id/install'));
+    _changed();
+  }
+
+  Future<void> cancelInstall(String id) => api!.send('POST', '/models/$id/cancel');
+
+  Future<void> removeModel(String id) async {
+    models = _list(await api!.send('DELETE', '/models/$id'));
+    _changed();
+  }
+
+  /// Turns automatic scratch detection on (with this sensitivity) or off (null).
+  Future<void> suggestDamage(int id, double? sensitivity) async {
+    final marks = marksFor(id);
+    marks.auto = false;
+    marks.suggestion = null;
+    if (sensitivity != null) {
+      final r = await api!.send('POST', '/media/$id/damage', {'sensitivity': sensitivity}) as Json;
+      marks
+        ..sensitivity = sensitivity
+        ..suggestion = base64Decode(r['png'] as String)
+        ..auto = true;
+    }
+    _changed();
+  }
+
+  void marksChanged() => _changed();
 
   void go(int index) {
     page = index;
@@ -154,8 +229,8 @@ class AppState extends ChangeNotifier {
     selectMedia(m['id'] as int);
   }
 
-  Future<void> upscale(int scale) =>
-      api!.send('POST', '/jobs', {'media_id': mediaId, 'type': 'photo_upscale', 'scale': scale});
+  Future<void> startJob(String type, Json params) =>
+      api!.send('POST', '/jobs', {'media_id': mediaId, 'type': type, 'params': params});
   Future<void> cancelJob(int id) => api!.send('POST', '/jobs/$id/cancel');
   Future<void> resumeJob(int id) => api!.send('POST', '/jobs/$id/resume');
 

@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../widgets.dart';
-import 'upscale_page.dart';
+import 'photo_page.dart';
 
 String providerName(String? p) => switch (p) {
   'CPUExecutionProvider' => 'CPU',
@@ -29,10 +29,10 @@ class DashboardPage extends StatelessWidget {
         FilledButton.icon(
           onPressed: () async {
             await pickPhoto(context, state);
-            if (state.media != null) state.go(4);
+            if (state.media != null) state.go(restorePage);
           },
           icon: const Icon(Icons.add_photo_alternate_outlined),
-          label: const Text('Upscale a photo'),
+          label: const Text('Restore a photo'),
         ),
       ],
       child: Column(
@@ -78,7 +78,7 @@ class QueuePage extends StatelessWidget {
     title: 'Processing Queue',
     scroll: false,
     child: state.jobs.isEmpty
-        ? const Center(child: Text('No jobs yet. Start one from Photo Upscaling.'))
+        ? const Center(child: Text('No jobs yet. Choose a photo in one of the photo tools to start.'))
         : ListView(
             children: [for (final j in state.jobs) JobTile(job: j, state: state)],
           ),
@@ -133,7 +133,7 @@ class ProjectsPage extends StatelessWidget {
               children: [
                 ListTile(
                   title: Text('${p['name']}'),
-                  subtitle: Text('${p['media_count']} photos  ·  ${p['job_count']} jobs'),
+                  subtitle: Text('Photos: ${p['media_count']}  ·  Jobs: ${p['job_count']}'),
                   selected: p['id'] == state.projectId,
                   onTap: () => attempt(context, () => state.openProject(p['id'] as int)),
                   trailing: PopupMenuButton<String>(
@@ -174,12 +174,22 @@ class ProjectsPage extends StatelessWidget {
                       leading: const Icon(Icons.photo_outlined),
                       title: Text(fileName(m['path'] as String)),
                       subtitle: Text('${m['width']} × ${m['height']}'),
-                      trailing: TextButton(
-                        onPressed: () {
-                          state.selectMedia(m['id'] as int);
-                          state.go(4);
-                        },
-                        child: const Text('Open'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (label, page) in [
+                            ('Restore', restorePage),
+                            ('Color', colorizePage),
+                            ('Upscale', upscalePage),
+                          ])
+                            TextButton(
+                              onPressed: () {
+                                state.selectMedia(m['id'] as int);
+                                state.go(page);
+                              },
+                              child: Text(label),
+                            ),
+                        ],
                       ),
                     ),
               ],
@@ -244,7 +254,7 @@ class ModelsPage extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Only installed models can be used. Installing more models comes with the features that need them.'),
+        const Text('Models are downloaded only when you ask for it. After that they work without internet.'),
         const SizedBox(height: 14),
         for (final m in state.models)
           Section(
@@ -256,6 +266,22 @@ class ModelsPage extends StatelessWidget {
                 Fact('Size', '${((m['file_size_bytes'] as num) / 1e6).round()} MB'),
                 Fact('License', '${m['license']}'),
                 Fact('Notes', '${m['notes']}'),
+                if (m['installed'] != true && m['can_install'] == true)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ModelInstall(model: m, state: state),
+                    ),
+                  ),
+                if (m['installed'] == true && m['bundled_file'] == null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => attempt(context, () => state.removeModel(m['id'] as String)),
+                      child: const Text('Remove from this PC'),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -314,7 +340,7 @@ class HardwarePage extends StatelessWidget {
                 Fact('Current job', job == null ? 'None' : fileName(job['source_path'] as String)),
                 if (job != null) ...[
                   Fact('Runs on', providerName(job['provider'] as String?)),
-                  const Fact('Model', 'Real-ESRGAN general x4'),
+                  Fact('Task', jobTitle(job)),
                   Fact('Progress', '${((job['progress'] as num) * 100).round()}%'),
                 ],
                 Fact('Temporary files', '${st['temp_used_gb']} GB in ${st['temp_dir']}'),

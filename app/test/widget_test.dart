@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:restoreai_studio/app_state.dart';
 import 'package:restoreai_studio/backend.dart';
 import 'package:restoreai_studio/main.dart';
+import 'package:restoreai_studio/mask_painter.dart';
 
 Json job(int id, String status, {double progress = 0}) => {
   'id': id,
+  'type': 'photo_upscale',
   'media_id': 1,
   'project_id': 1,
   'status': status,
@@ -24,6 +26,8 @@ Json job(int id, String status, {double progress = 0}) => {
 class FakeApi implements Api {
   final stream = StreamController<Json>();
   final calls = <String>[];
+  bool lama = true;
+  Object? lastBody;
   Json settings = {
     'provider': 'auto',
     'profile': 'auto',
@@ -37,12 +41,38 @@ class FakeApi implements Api {
   @override
   Future<dynamic> send(String method, String path, [Object? body]) async {
     calls.add('$method $path');
+    lastBody = body ?? lastBody;
     if (method == 'PUT' && path == '/settings') return settings = body! as Json;
     if (path == '/jobs/2/cancel') throw ApiException('This job has already ended.');
     return switch (path) {
       '/jobs' => <Json>[job(1, 'interrupted')],
-      '/projects' => <Json>[],
-      '/models' => <Json>[],
+      '/projects' when method == 'POST' => <String, dynamic>{'id': 1},
+      '/projects' => <Json>[
+        {'id': 1, 'name': 'Family', 'media_count': 1, 'job_count': 0},
+      ],
+      '/projects/1' => <String, dynamic>{
+        'id': 1,
+        'name': 'Family',
+        'media': [
+          {'id': 1, 'path': 'missing.png', 'width': 800, 'height': 600},
+        ],
+      },
+      '/models' || '/models/lama-opencv/install' => <Json>[
+        {
+          'id': 'lama-opencv',
+          'name': 'LaMa',
+          'installed': lama,
+          'progress': null,
+          'install_error': null,
+          'can_install': true,
+          'file_size_bytes': 92591623,
+          'license': 'Apache-2.0',
+          'status': 'tested_cpu',
+          'notes': '',
+          'download_url': 'https://huggingface.co/x',
+          'bundled_file': null,
+        },
+      ],
       '/hardware' => <String, dynamic>{'scanning': false, 'error': null, 'report': null, 'inference': null},
       '/settings' => settings,
       '/stats' => <String, dynamic>{
@@ -82,6 +112,8 @@ void main() {
   testWidgets('every finished page opens and unfinished ones do not', (tester) async {
     final (_, state) = await open(tester);
     for (final page in [
+      'Photo Restoration',
+      'Photo Colorization',
       'Photo Upscaling',
       'AI Model Manager',
       'Processing Queue',
@@ -134,5 +166,46 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('RestoreAI Studio cannot continue'), findsOneWidget);
+  });
+
+  testWidgets('damage is painted in photo pixels and sent to the backend', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(restorePage);
+    await tester.pump();
+    final button = find.widgetWithText(FilledButton, 'Repair marked areas');
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    final centre = tester.getCenter(find.byType(MaskPainter));
+    await tester.dragFrom(centre, const Offset(60, 0));
+    await tester.pump();
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    final body = api.lastBody! as Json;
+    expect(body['type'], 'photo_repair');
+    final points = (((body['params'] as Json)['strokes'] as List).single as Json)['points'] as List;
+    expect(points[0], closeTo(400, 2)); // the centre of an 800 x 600 photo
+    expect(points[1], closeTo(300, 2));
+    expect(points[points.length - 2], greaterThan(420));
+  });
+
+  testWidgets('a model is only downloaded after the user agrees', (tester) async {
+    final (api, state) = await open(tester);
+    api.lama = false;
+    await state.refresh();
+    await state.openProject(1);
+    state.go(restorePage);
+    await tester.pump();
+    await tester.tap(find.text('Download 93 MB'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('huggingface.co'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(api.calls, isNot(contains('POST /models/lama-opencv/install')));
+    await tester.tap(find.text('Download 93 MB'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download 93 MB').last);
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('POST /models/lama-opencv/install'));
   });
 }

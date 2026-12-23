@@ -1,19 +1,25 @@
 """The local API. It listens on 127.0.0.1 only and every request needs the start-up token,
 so web pages and other programs on the PC cannot use it."""
 import asyncio
+import base64
+import io
 import json
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import hardware, models
+from . import hardware, repair
 from . import settings as settings_mod
 from .db import Database, now
+from .imaging import JobError, load_image
 from .jobs import JobQueue
+from .models import ModelError, ModelStore
 from .storage import GB
 
 VERSION = "0.1.0"
@@ -29,10 +35,41 @@ class MediaIn(BaseModel):
     path: str
 
 
+class Stroke(BaseModel):
+    points: list[float] = Field(min_length=2, max_length=20000)  # x, y, x, y ... in photo pixels
+    width: float = Field(ge=1, le=5000)
+    erase: bool = False
+
+    @field_validator("points")
+    @classmethod
+    def pairs(cls, v):
+        if len(v) % 2 or any(not -1e5 < p < 1e5 for p in v):
+            raise ValueError("must be x, y pairs inside the photo")
+        return v
+
+
+class UpscaleParams(BaseModel):
+    scale: int = Field(4, ge=1, le=4)  # 1 cleans the photo and keeps its size
+
+
+class RepairParams(BaseModel):
+    auto: bool = False
+    sensitivity: float = Field(0.5, ge=0, le=1)
+    strokes: list[Stroke] = Field([], max_length=2000)
+
+
+class ColorizeParams(BaseModel):
+    strength: float = Field(0.8, ge=0, le=1.5)
+    warmth: float = Field(0, ge=-1, le=1)
+
+
+PARAMS = {"photo_upscale": UpscaleParams, "photo_repair": RepairParams, "photo_colorize": ColorizeParams}
+
+
 class JobIn(BaseModel):
     media_id: int
-    type: str = Field(pattern="^photo_upscale$")
-    scale: int = Field(4, ge=2, le=4)
+    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize)$")
+    params: dict = {}
 
 
 class ExportIn(BaseModel):
@@ -60,8 +97,8 @@ def create_app(data, token, scan_on_start=True):
     db = Database(data / "restoreai.db")
     events = Events()
     hw = hardware.HardwareService(db, events.publish)
-    models.refresh(db)
-    queue = JobQueue(db, hw, data, events.publish)
+    models = ModelStore(db, data, events.publish)
+    queue = JobQueue(db, hw, models, data, events.publish)
 
     def check(given):
         return secrets.compare_digest(given.encode(), token.encode())
@@ -82,7 +119,7 @@ def create_app(data, token, scan_on_start=True):
 
     app = FastAPI(title="RestoreAI Studio", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url=None)
-    app.state.queue, app.state.db = queue, db
+    app.state.queue, app.state.db, app.state.models = queue, db, models
     auth = [Depends(require_token)]
 
     def project_or_404(project_id):
@@ -119,7 +156,31 @@ def create_app(data, token, scan_on_start=True):
 
     @app.get("/models", dependencies=auth)
     def get_models():
-        return models.listing(db)
+        return models.listing()
+
+    def model_action(mid, action):
+        if mid not in models.items:
+            raise HTTPException(404, "This model does not exist.")
+        try:
+            action(mid)
+        except ModelError as e:
+            raise HTTPException(409, str(e))
+        return models.listing()
+
+    @app.post("/models/{mid}/install", dependencies=auth, status_code=202)
+    def install_model(mid: str):
+        """The app asks the user first: this downloads a large file."""
+        return model_action(mid, models.install)
+
+    @app.post("/models/{mid}/cancel", dependencies=auth)
+    def cancel_model(mid: str):
+        return model_action(mid, models.cancel)
+
+    @app.delete("/models/{mid}", dependencies=auth)
+    def remove_model(mid: str):
+        if db.one("SELECT 1 FROM restoration_jobs WHERE status='running'"):
+            raise HTTPException(409, "Wait until the current job has ended.")
+        return model_action(mid, models.remove)
 
     # settings
     @app.get("/settings", dependencies=auth)
@@ -222,6 +283,22 @@ def create_app(data, token, scan_on_start=True):
         db.execute("UPDATE projects SET updated_at=? WHERE id=?", now(), pid)
         return db.one("SELECT * FROM media_files WHERE project_id=? AND path=?", pid, str(path))
 
+    @app.post("/media/{mid}/damage", dependencies=auth)
+    def suggest_damage(mid: int, body: RepairParams):
+        """Automatically found scratches as a small transparent PNG, for the user to check."""
+        media = found(db.one("SELECT * FROM media_files WHERE id=?", mid), "photo")
+        try:
+            mask = repair.find_damage(load_image(media["path"]), body.sensitivity)
+        except JobError as e:
+            raise HTTPException(400, str(e))
+        rgba = np.zeros((*mask.shape, 4), np.uint8)
+        rgba[mask > 0] = (255, 40, 40, 255)
+        im = Image.fromarray(rgba)
+        im.thumbnail((1600, 1600), Image.NEAREST)
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return {"png": base64.b64encode(buf.getvalue()).decode(), "marked": round(float((mask > 0).mean()), 4)}
+
     # jobs
     @app.get("/jobs", dependencies=auth)
     def list_jobs():
@@ -230,10 +307,14 @@ def create_app(data, token, scan_on_start=True):
     @app.post("/jobs", dependencies=auth, status_code=201)
     def add_job(body: JobIn):
         media = found(db.one("SELECT * FROM media_files WHERE id=?", body.media_id), "photo")
-        params = {"scale": body.scale}
+        try:
+            params = PARAMS[body.type](**body.params).model_dump()
+        except ValidationError as e:
+            raise RequestValidationError(e.errors(include_context=False, include_url=False))
+        remembered = {k: v for k, v in params.items() if k != "strokes"}
         db.execute("INSERT INTO restoration_settings (project_id, job_type, params) VALUES (?,?,?) "
                    "ON CONFLICT(project_id, job_type) DO UPDATE SET params=excluded.params",
-                   media["project_id"], body.type, json.dumps(params))
+                   media["project_id"], body.type, json.dumps(remembered))
         return queue.add(media, body.type, params)
 
     @app.post("/jobs/{jid}/cancel", dependencies=auth)

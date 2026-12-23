@@ -44,7 +44,7 @@ def main():
         return 5
     if "--clean-temp" in sys.argv:
         db = Database(data / "restoreai.db")
-        store = JobQueue(db, None, data, lambda _: None).store()  # its start-up removes unneeded files
+        store = JobQueue(db, None, None, data, lambda _: None).store()  # its start-up removes unneeded files
         print(f"Temporary files left for unfinished jobs: {store.used() / GB:.2f} GB in {store.root}")
         db.close()
         return 0

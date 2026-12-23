@@ -6,14 +6,13 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
+
+from .imaging import load_image, save_result
 
 NET_SCALE = 4
+MB = 1024**2
 PAD = 16  # context around each tile, so tile borders do not show
-
-
-class JobError(Exception):
-    """A problem the user can understand and act on."""
 
 
 def output_size(width, height, scale):
@@ -26,24 +25,7 @@ def temp_bytes(width, height):
 
 def ram_bytes(width, height):
     """Decoded input plus the full result while it is encoded as PNG."""
-    return width * height * 3 * (1 + 2 * NET_SCALE**2) + 600 * 1024**2
-
-
-def load_image(path):
-    try:
-        with Image.open(path) as im:
-            return np.asarray(ImageOps.exif_transpose(im).convert("RGB"))
-    except (OSError, Image.DecompressionBombError) as e:
-        raise JobError(f"Cannot read this image: {e}") from e
-
-
-def free_name(folder, stem, suffix):
-    n = 1
-    while True:
-        path = Path(folder) / (f"{stem}{suffix}" if n == 1 else f"{stem} ({n}){suffix}")
-        if not path.exists():
-            return path
-        n += 1
+    return width * height * 3 * (1 + 2 * NET_SCALE**2) + 600 * MB
 
 
 def upscale(session, source, folder, out_dir, scale, tile, progress, check=lambda: None):
@@ -96,19 +78,14 @@ def upscale(session, source, folder, out_dir, scale, tile, progress, check=lambd
     result = Image.fromarray(np.asarray(out))
     if scale != NET_SCALE:
         result = result.resize(output_size(w, h, scale), Image.LANCZOS)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    # Write to a side file first, so a crash never leaves a half-written result.
-    part = out_dir / f".{folder.name}.part"
-    result.save(part, "PNG", compress_level=3)
+    tag, what = (f"x{scale}", "enlarged") if scale > 1 else ("clean", "cleaned")
+    final = save_result(result, out_dir, source, tag, folder.name,
+                        f"Photo {what} by AI (Real-ESRGAN). Fine detail may differ from the original.")
     del result
     out._mmap.close()  # Windows cannot delete a file that is still mapped
-    while True:
-        final = free_name(out_dir, f"{source.stem}_x{scale}", ".png")
-        try:
-            os.close(os.open(final, os.O_CREAT | os.O_EXCL))  # claim the name; never overwrite
-            break
-        except FileExistsError:
-            continue
-    os.replace(part, final)
     return final
+
+
+def run(session, job, progress, check):
+    return upscale(session, job["source"], job["temp"], job["out_dir"], job["params"]["scale"], job["tile"],
+                   progress, check)

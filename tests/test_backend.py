@@ -11,7 +11,7 @@ from PIL import Image
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 sys.path.insert(0, str(BACKEND))
-from restoreai import hardware, inference_probe, jobs, storage, upscale  # noqa: E402
+from restoreai import hardware, inference_probe, jobs, repair, storage, upscale  # noqa: E402
 from restoreai.api import create_app  # noqa: E402
 
 TOKEN = "test-token"
@@ -65,7 +65,7 @@ def test_upscale_keeps_original_and_never_overwrites(api, tmp_path):
     pid, media = add_photo(api, src)
     outputs = []
     for _ in range(2):
-        jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_upscale", "scale": 2}).json()["id"]
+        jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_upscale", "params": {"scale": 2}}).json()["id"]
         job = wait(api, jid, "done", "failed")
         assert job["status"] == "done", job
         outputs.append(Path(job["output_path"]))
@@ -275,3 +275,130 @@ def test_clean_temp_command(tmp_path):
                          capture_output=True, env={**os.environ, "RESTOREAI_DATA": str(tmp_path)})
     assert out.returncode == 0, out.stderr
     assert not old.exists()
+
+
+# --- repair and colour ---
+
+class FlatFill:
+    """Stands in for LaMa in tests of the surrounding code: fills with the mean of the intact part."""
+
+    def __init__(self):
+        self.runs = 0
+
+    def run(self, _, x):
+        self.runs += 1
+        img, hole = x["image"][0], x["mask"][0, 0] > 0
+        assert img.shape == (3, 512, 512) and not hole.all()
+        out = img * 255
+        out[:, hole] = out[:, ~hole].mean(axis=1, keepdims=True)
+        return [out[None]]
+
+
+@pytest.mark.parametrize("size", [(300, 200), (900, 1400)])
+def test_repair_changes_only_marked_pixels(size):
+    h, w = size
+    rgb = np.full((h, w, 3), 120, np.uint8)
+    rgb[::7] = 100
+    mask = repair.build_mask(rgb, {"auto": False, "strokes": [
+        {"points": [5, 5, w - 5, h - 5], "width": 9, "erase": False},      # long scratch
+        {"points": [w * 0.7, h * 0.3], "width": h // 2, "erase": False},   # large hole
+        {"points": [5, 5, 20, 20], "width": 30, "erase": True}]})
+    assert mask[10, 10] == 0 and mask[int(h * 0.3), int(w * 0.7)] == 255
+    broken = rgb.copy()
+    broken[mask > 0] = 255
+    fixed = repair.inpaint(FlatFill(), broken, mask)
+    assert np.array_equal(fixed[mask == 0], broken[mask == 0])
+    assert fixed[mask > 0].max() < 200  # nothing marked was left unrepaired
+
+
+def test_scratches_are_suggested():
+    import cv2
+    rgb = np.tile(np.linspace(40, 120, 600, dtype=np.uint8)[None, :, None], (400, 1, 3))
+    assert repair.find_damage(rgb).max() == 0
+    truth = np.zeros((400, 600), np.uint8)
+    cv2.line(truth, (50, 40), (500, 330), 255, 3)
+    rgb[truth > 0] = 240
+    found = repair.find_damage(rgb) > 0
+    assert found[truth > 0].mean() > 0.9
+    assert found.mean() < 0.03
+
+
+def test_damage_endpoint_and_parameter_checks(api, tmp_path):
+    _, media = add_photo(api, photo(tmp_path / "a.png"))
+    assert api.post(f"/media/{media['id']}/damage", json={"sensitivity": 0.5}).json()["png"]
+    for kind, params in (("photo_upscale", {"scale": 9}), ("photo_colorize", {"strength": 5}),
+                         ("photo_repair", {"strokes": [{"points": [1, 2, 3], "width": 5}]}), ("other", {})):
+        r = api.post("/jobs", json={"media_id": media["id"], "type": kind, "params": params})
+        assert r.status_code == 422, r.text
+
+
+def test_missing_model_is_explained(api, tmp_path):
+    _, media = add_photo(api, photo(tmp_path / "a.png"))
+    jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_colorize"}).json()["id"]
+    assert "Install it" in wait(api, jid, "failed")["error"]
+
+
+def model_state(c, mid):
+    return next(m for m in c.get("/models").json() if m["id"] == mid)
+
+
+def wait_download(c, mid, seconds=300):
+    end = time.time() + seconds
+    while model_state(c, mid)["progress"] is not None and time.time() < end:
+        time.sleep(0.1)
+    return model_state(c, mid)
+
+
+def test_model_install_checks_the_file(api, tmp_path):
+    import hashlib
+    good, bad = tmp_path / "good.onnx", tmp_path / "bad.onnx"
+    good.write_bytes(b"model" * 1000)
+    bad.write_bytes(b"wrong" * 1000)
+    item = api.app.state.models.items["lama-opencv"]
+    item.update(file_size_bytes=5000, sha256=hashlib.sha256(good.read_bytes()).hexdigest(), download_url=bad.as_uri())
+    assert api.post("/models/lama-opencv/install").status_code == 202
+    state = wait_download(api, "lama-opencv")
+    assert not state["installed"] and "damaged" in state["install_error"]
+    item["download_url"] = (tmp_path / "missing").as_uri()
+    api.post("/models/lama-opencv/install")
+    assert "download failed" in wait_download(api, "lama-opencv")["install_error"]
+    item["download_url"] = good.as_uri()
+    api.post("/models/lama-opencv/install")
+    state = wait_download(api, "lama-opencv")
+    assert state["installed"] and state["install_error"] is None
+    assert api.post("/models/lama-opencv/install").status_code == 409
+    assert api.delete("/models/lama-opencv").status_code == 200 and not model_state(api, "lama-opencv")["installed"]
+    assert api.delete("/models/realesr-general-x4v3").status_code == 409
+    assert api.post("/models/codeformer/install").status_code == 409
+
+
+def test_clean_keeps_the_size(api, tmp_path):
+    _, media = add_photo(api, photo(tmp_path / "a.png"))
+    jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_upscale", "params": {"scale": 1}}).json()["id"]
+    job = wait(api, jid, "done", "failed")
+    assert job["status"] == "done", job
+    assert Image.open(job["output_path"]).size == (150, 110) and "_clean" in job["output_path"]
+
+
+@pytest.mark.skipif("RESTOREAI_TEST_DOWNLOADS" not in __import__("os").environ, reason="downloads 230 MB")
+def test_real_models_install_and_restore(api, tmp_path):
+    """Downloads LaMa and DDColor like the app does, then repairs and colours a photo."""
+    for mid in ("lama-opencv", "ddcolor-tiny-fp16"):
+        api.post(f"/models/{mid}/install")
+        assert wait_download(api, mid)["installed"], model_state(api, mid)
+    clean = np.asarray(Image.open(photo(tmp_path / "clean.png", 700, 600))).copy()
+    broken = clean.copy()
+    broken[295:301, 50:650] = 255
+    Image.fromarray(broken).save(tmp_path / "broken.png")
+    pid, media = add_photo(api, tmp_path / "broken.png")
+    stroke = {"points": [45, 298, 655, 298], "width": 12}
+    jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_repair", "params": {"strokes": [stroke]}}).json()["id"]
+    job = wait(api, jid, "done", "failed")
+    assert job["status"] == "done", job
+    fixed = np.asarray(Image.open(job["output_path"])).astype(int)
+    assert np.abs(fixed[295:301, 50:650] - clean[295:301, 50:650]).mean() < 12
+    media = api.post(f"/projects/{pid}/media", json={"path": job["output_path"]}).json()
+    jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_colorize"}).json()["id"]
+    job = wait(api, jid, "done", "failed")
+    assert job["status"] == "done", job
+    assert Image.open(job["output_path"]).size == (700, 600) and job["stats"]["peak_ram_mb"] < 2500, job

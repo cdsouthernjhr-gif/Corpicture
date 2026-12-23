@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Creates .venv with the Python packages the backend needs (about 80 MB). Skips the work if it is already done.
+  Creates .venv with the Python packages the backend needs (about 120 MB). Skips the work if it is already done.
   Only for development. The portable app brings its own Python.
 #>
 param([switch]$Yes)
@@ -28,7 +28,7 @@ $exe = $null
 foreach ($v in '3.11', '3.12', '3.13') { if (Test-Python 'py' @("-$v")) { $exe = 'py'; $pre = @("-$v"); break } }
 if (-not $exe -and (Test-Python 'python' @())) { $exe = 'python'; $pre = @() }
 if (-not $exe) { throw 'Python 3.11, 3.12 or 3.13 (64-bit) was not found. Install Python 3.11 from https://www.python.org/downloads/windows/' }
-if (-not $Yes -and (Read-Host 'Download about 80 MB of Python packages into .venv? (y/n)') -notmatch '^(y|yes)$') {
+if (-not $Yes -and (Read-Host 'Download about 120 MB of Python packages into .venv? (y/n)') -notmatch '^(y|yes)$') {
     Write-Host 'Cancelled. Nothing was installed.'
     exit 3
 }

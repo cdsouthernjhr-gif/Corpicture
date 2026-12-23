@@ -1,15 +1,18 @@
 # RestoreAI Studio
 
-Aplikasi Windows untuk memulihkan media lama dengan AI. Semua pemprosesan berlaku pada PC anda; tiada foto dihantar ke mana-mana. Direka untuk RAM 16 GB, grafik Intel dan HDD.
+Aplikasi Windows untuk memulihkan media lama dengan AI. Semua pemprosesan berlaku pada PC anda; tiada foto dihantar ke mana-mana. Internet hanya digunakan apabila anda memilih untuk memuat turun model. Direka untuk RAM 16 GB, grafik Intel dan HDD.
 
 ## Status
 
 | Fungsi | Status |
 |---|---|
 | Besarkan foto 2x, 3x, 4x (AI sebenar) | Berfungsi |
+| Baiki calar, koyak dan lubang dengan berus (LaMa) | Berfungsi selepas model 93 MB dimuat turun |
+| Bersihkan bunyi, kabur ringan dan blok JPEG | Berfungsi |
+| Warnakan foto hitam putih (DDColor) | Berfungsi selepas model 135 MB dimuat turun; warna ialah anggaran |
 | Projek, baris gilir, batal, sambung semula | Berfungsi |
 | Pemeriksaan perkakasan, CPU/Intel GPU automatik | Berfungsi; Intel GPU belum diuji pada perkakasan sebenar |
-| Pemulihan, pewarnaan dan wajah | Phase 2 |
+| Pemulihan wajah | Phase 2, belum dibina |
 | Video, babak, bingkai | Phase 3 |
 | Audio | Phase 4 |
 | Cloud pilihan | Phase 5 |
@@ -40,4 +43,4 @@ Jalankan skrip dengan `powershell -ExecutionPolicy Bypass -File <skrip>`.
 
 Ujian: `python -m pytest tests` untuk backend, dan `flutter test` dalam folder `app` untuk antara muka.
 
-Lihat juga [laporan Phase 0](docs/PHASE0_REPORT.md) dan [nota Phase 1](docs/PHASE1.md).
+Lihat juga [laporan Phase 0](docs/PHASE0_REPORT.md), [nota Phase 1](docs/PHASE1.md) dan [nota Phase 2](docs/PHASE2.md).

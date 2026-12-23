@@ -21,14 +21,15 @@ def main():
 
     import psutil
 
-    from . import parent, upscale
+    from . import parent
+    from .imaging import JobError
     from .inference_probe import DML
+    from .tasks import TASKS
 
     parent.watch(job["parent_pid"], lambda: os._exit(4))
     proc = psutil.Process()
     try:
-        if job["type"] != "photo_upscale":
-            raise upscale.JobError(f"Unknown job type: {job['type']}")
+        task = TASKS[job["type"]]
         try:
             import onnxruntime as ort
 
@@ -39,6 +40,9 @@ def main():
                 opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             else:
                 opts.intra_op_num_threads = job["threads"]
+            if task.low_memory:
+                opts.enable_cpu_mem_arena = False
+                opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
             session = ort.InferenceSession(job["model_path"], opts, providers=[job["provider"]])
             if job["provider"] not in session.get_providers():
                 raise RuntimeError(f"{job['provider']} is not available")
@@ -49,7 +53,7 @@ def main():
         def check():
             used = proc.memory_info().rss
             if used > job["ram_limit"]:
-                raise upscale.JobError(f"Stopped: memory use reached {used / 1024**3:.1f} GB, above the limit in Settings.")
+                raise JobError(f"Stopped: memory use reached {used / 1024**3:.1f} GB, above the limit in Settings.")
 
         start = time.perf_counter()
         first = []
@@ -60,14 +64,13 @@ def main():
             rate = (done - first[0]) / seconds if seconds > 0 else 0
             send(done=done, total=total, eta=round((total - done) / rate) if rate else None)
 
-        path = upscale.upscale(session, job["source"], job["temp"], job["out_dir"], job["scale"], job["tile"],
-                               progress, check)
+        path = task.module.run(session, job, progress, check)
         mem = proc.memory_info()
         send(output=str(path), stats={"seconds": round(time.perf_counter() - start, 1),
                                       "peak_ram_mb": round(getattr(mem, "peak_wset", mem.rss) / 1e6),
                                       "tile": job["tile"]})
         return 0
-    except upscale.JobError as e:
+    except JobError as e:
         send(error=str(e))
         return 1
     except MemoryError:

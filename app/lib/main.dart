@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'backend.dart';
 import 'pages/pages.dart';
-import 'pages/upscale_page.dart';
+import 'pages/photo_page.dart';
 
 void main() {
   final state = AppState();
@@ -55,8 +55,8 @@ class RestoreAiApp extends StatelessWidget {
 /// Every page of the finished app. Pages that are not built yet name their phase.
 const _pages = <(IconData, String, int?)>[
   (Icons.space_dashboard_outlined, 'Dashboard', null),
-  (Icons.auto_fix_high_outlined, 'Photo Restoration', 2),
-  (Icons.palette_outlined, 'Photo Colorization', 2),
+  (Icons.auto_fix_high_outlined, 'Photo Restoration', null),
+  (Icons.palette_outlined, 'Photo Colorization', null),
   (Icons.face_outlined, 'Face Restoration', 2),
   (Icons.photo_size_select_large_outlined, 'Photo Upscaling', null),
   (Icons.movie_outlined, 'Video Restoration', 3),
@@ -103,6 +103,7 @@ class Shell extends StatelessWidget {
     final running = state.jobs.where((j) => j['status'] == 'running' || j['status'] == 'queued').length;
     return Scaffold(
       body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Material(
             color: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -142,7 +143,9 @@ class Shell extends StatelessWidget {
           ),
           Expanded(
             child: switch (_pages[state.page].$2) {
-              'Photo Upscaling' => UpscalePage(state, key: ValueKey(state.mediaId)),
+              'Photo Restoration' => PhotoPage(state, PhotoTool.restore, key: ValueKey(('restore', state.mediaId))),
+              'Photo Colorization' => PhotoPage(state, PhotoTool.colorize, key: ValueKey(('color', state.mediaId))),
+              'Photo Upscaling' => PhotoPage(state, PhotoTool.upscale, key: ValueKey(('upscale', state.mediaId))),
               'AI Model Manager' => ModelsPage(state),
               'Processing Queue' => QueuePage(state),
               'Project Library' => ProjectsPage(state),

@@ -27,4 +27,4 @@
 - Hasil disimpan sebagai PNG sahaja. Metadata (EXIF) dan ketelusan tidak disalin.
 - Seret dan lepas fail belum ada.
 - Jadual babak, bingkai dan cloud sudah wujud tetapi belum digunakan.
-- `download_models.ps1` akan dibuat bersama ciri pertama yang memerlukannya.
+- Model dipasang dari dalam aplikasi, jadi `download_models.ps1` tidak diperlukan.
