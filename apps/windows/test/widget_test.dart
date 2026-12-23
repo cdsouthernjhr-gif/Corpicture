@@ -737,6 +737,7 @@ void main() {
     await clean();
     expect(find.text('Recommended: This PC'), findsOneWidget);
     expect(find.textContaining('It could be faster'), findsOneWidget);
+    expect(find.textContaining('only place'), findsNothing);
     await tester.ensureVisible(find.text('Process in the cloud'));
     await tester.tap(find.text('Process in the cloud'));
     await tester.pumpAndSettle();

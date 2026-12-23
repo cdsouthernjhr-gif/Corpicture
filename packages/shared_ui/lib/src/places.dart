@@ -130,6 +130,10 @@ Future<bool> askCloud(
   Json? account,
 }) async {
   final left = account?['left_seconds'] as num?, hours = account?['keep_hours'] as num?;
+  final hourly = account?['price_per_hour'] as num?;
+  final cost = place.cost == null && hourly != null
+      ? '$hourly ${account!['currency']} for an hour of work, as the server says'
+      : place.price;
   final yes = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
@@ -144,7 +148,7 @@ Future<bool> askCloud(
               Fact('File', '$file, ${fileSize(bytes)}'),
               Fact('Goes to', '${place.name} ($server)'),
               Fact('Time there', RouteView.time(place)),
-              Fact('Cost', place.price),
+              Fact('Cost', cost),
               Fact('Limit', left == null ? 'No monthly limit is set' : '${longTime(left)} left this month'),
               const SizedBox(height: 10),
               Text(
@@ -183,7 +187,9 @@ class CloudFacts extends StatelessWidget {
       children: [
         Fact(
           'Used this month',
-          '${longTime(account['used_seconds'] as num)} in ${account['jobs']} jobs, all devices together',
+          account['jobs'] == 0
+              ? 'Nothing yet'
+              : '${longTime(account['used_seconds'] as num)} in ${account['jobs']} jobs, all devices together',
         ),
         Fact('Limit', limit == null ? 'None is set on the server' : '$limit minutes a month'),
         Fact(

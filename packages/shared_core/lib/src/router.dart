@@ -284,7 +284,7 @@ Recommendation recommend(List<WorkPlace> places) {
   final phone = others.where((p) => p.location == ProcessingLocation.localAndroid).firstOrNull;
   final slowest = timed.contains(best) && best.seconds == timed.map((p) => p.seconds!).reduce(min);
   return Recommendation(best, [
-    if (possible.length == 1) 'It is the only place that can do this now.',
+    if (possible.length == 1 && cloud == null) 'It is the only place that can do this now.',
     if (slowest) ?faster,
     if (phone != null && !phone.possible) 'On this phone: ${phone.blocked}',
     if (phone != null && phone.possible)
