@@ -1,5 +1,7 @@
 # RestoreAI Studio: Laporan Phase 0
 
+> Dokumen sejarah daripada pelan V2.0. Pelan semasa: [ROADMAP](../architecture/ROADMAP.md).
+
 Tarikh: 23 Disember 2026
 
 ## Status
@@ -13,11 +15,11 @@ Sudah siap dan diuji: alat audit, ujian inferens AI, dan semakan model.
 Dalam folder projek, buka PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\hardware_report.ps1
-powershell -ExecutionPolicy Bypass -File scripts\verify_environment.ps1
+powershell -ExecutionPolicy Bypass -File scripts\windows\system_diagnostics.ps1
+powershell -ExecutionPolicy Bypass -File scripts\windows\verify_environment.ps1
 ```
 
-1. `hardware_report.ps1` hanya membaca. Ia tidak memasang apa-apa dan tidak perlukan internet.
+1. `system_diagnostics.ps1` hanya membaca. Ia tidak memasang apa-apa dan tidak perlukan internet.
 2. `verify_environment.ps1` menguji AI sebenar pada CPU, kemudian Intel GPU. Ia perlukan Python 3.11–3.13 dan meminta izin sebelum memuat turun kira-kira 60 MB pakej Python.
 
 Hasil disimpan dalam `reports\`. Nama komputer, nama pengguna dan nombor siri tidak direkodkan. Folder itu tidak dimasukkan ke Git kerana repositori ini awam.

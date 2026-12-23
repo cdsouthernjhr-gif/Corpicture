@@ -23,7 +23,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item (Join-Path $root 'apps\windows\build\windows\x64\runner\Release\*') $dist -Recurse
 foreach ($d in 'ai_engine', 'windows_engine', 'database', 'models', 'scripts') { Copy-Item (Join-Path $root $d) $dist -Recurse }
 Get-ChildItem $dist -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
-Copy-Item (Join-Path $root 'README.md') $dist
+foreach ($d in 'README.md', 'LICENSES.md', 'CHANGELOG.md', 'docs') { Copy-Item (Join-Path $root $d) $dist -Recurse }
 
 $work = Join-Path $root 'dist\work'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }

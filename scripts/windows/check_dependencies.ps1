@@ -12,9 +12,9 @@ function Add-Row([string]$Name, [string]$NeededFor, [bool]$Ok, [string]$Found, [
 }
 function Get-FirstLine([string]$Exe, [string[]]$ArgList) {
     if (-not (Get-Command $Exe -ErrorAction SilentlyContinue)) { return '' }
-    $line = & $Exe @ArgList 2>&1 | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0) { return '' }
-    return "$line".Trim()
+    $lines = @(& $Exe @ArgList 2>&1)
+    if ($LASTEXITCODE -ne 0 -or $lines.Count -eq 0) { return '' }
+    return "$($lines[0])".Trim()
 }
 
 $portable = Test-Path (Join-Path $root 'python\python.exe')
@@ -38,7 +38,7 @@ if ($portable) {
     }
     Add-Row 'Visual Studio C++ tools' 'build' ($vs -ne '') $vs 'Install "Desktop development with C++" with the Visual Studio installer'
 }
-foreach ($m in 'models\manifest.json', 'models\realesr-general-x4v3.onnx') {
+foreach ($m in 'models\manifest.json', 'models\bundled\realesr-general-x4v3.onnx') {
     Add-Row $m 'run' (Test-Path (Join-Path $root $m)) '' 'Get a complete copy of the app folder again'
 }
 $free = [math]::Round((New-Object System.IO.DriveInfo ([System.IO.Path]::GetPathRoot($root))).AvailableFreeSpace / 1GB, 1)

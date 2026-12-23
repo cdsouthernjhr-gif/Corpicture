@@ -1,5 +1,7 @@
 # Phase 3: Pemulihan video
 
+> Dokumen sejarah daripada pelan V2.0. Pelan semasa: [ROADMAP](../architecture/ROADMAP.md).
+
 ## Cara ia berfungsi
 
 1. Apabila video ditambah, aplikasi membacanya sekali dalam saiz kecil untuk mencari babak.

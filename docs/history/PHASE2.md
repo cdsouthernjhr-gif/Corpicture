@@ -1,5 +1,7 @@
 # Phase 2: Pemulihan foto
 
+> Dokumen sejarah daripada pelan V2.0. Pelan semasa: [ROADMAP](../architecture/ROADMAP.md).
+
 ## Ciri
 
 | Ciri | Enjin | Nota |

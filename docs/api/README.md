@@ -1,0 +1,31 @@
+# API tempatan Windows
+
+Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan port dan token yang baharu setiap kali; token dihantar dalam pengepala `X-RestoreAI-Token`. API ini **tidak** boleh dibuka kepada rangkaian. Device Bridge (Phase 7) akan menjadi pelayan berasingan.
+
+| Laluan | Tujuan |
+|---|---|
+| `GET /health` | Keadaan enjin dan notis permulaan |
+| `GET /hardware` · `POST /hardware/scan` | Fakta PC dan ujian CPU/GPU |
+| `GET /stats` · `GET /storage` · `POST /temp/clean` | Penggunaan semasa, ruang, pembersihan |
+| `GET, PUT /settings` | Tetapan |
+| `GET /models` | Daftar model dan status |
+| `POST /models/{id}/install, /pause, /cancel, /verify` · `DELETE /models/{id}` | Muat turun (juga menyambung), jeda, buang, semak, padam |
+| `GET, POST /projects` · `GET, PUT, DELETE /projects/{id}` | Projek |
+| `POST /projects/{id}/duplicate, /export` · `POST /projects/import` | Salin, eksport, import (`as_copy`) |
+| `POST /projects/{id}/media` · `DELETE /media/{id}` | Tambah dan keluarkan media |
+| `POST /media/{id}/damage` · `GET /media/{id}/faces` | Cari calar dan wajah |
+| `POST /media/{id}/edit/preview` | Pratonton editor |
+| `GET /media/{id}/video` · `POST /media/{id}/scenes/find` | Butiran video, cari babak |
+| `PUT /media/{id}/scenes` · `POST /media/{id}/scenes/split, /scenes/{sid}/merge` | Ubah babak |
+| `GET /media/{id}/thumbs, /frames/{n}` · `POST /media/{id}/frames/{n}/edit, /frames/reset` · `PUT /media/{id}/frames` | Bingkai |
+| `POST /media/{id}/estimate, /preview, /restore` | Anggaran, pratonton, pemulihan video |
+| `GET, POST /jobs` · `POST /jobs/{id}/cancel, /pause, /resume` | Baris gilir |
+| `WS /events` | Perubahan kerja, model dan penggunaan secara langsung |
+
+Ralat: `{"detail", "code", "cause", "fix", "retry"}`. Kod penuh ada dalam `ai_engine/core/errors.py`.
+
+Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
+
+## Kontrak fail projek
+
+`database/schemas/project.schema.json`, versi 1. Contoh: `tests/data/windows_project.json` dan `tests/data/android_project.json`. Ujian memastikan setiap aplikasi boleh membuka fail aplikasi yang lain.

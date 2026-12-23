@@ -1,5 +1,7 @@
 # Phase 1: Asas aplikasi
 
+> Dokumen sejarah daripada pelan V2.0. Pelan semasa: [ROADMAP](../architecture/ROADMAP.md).
+
 ## Bagaimana ia berfungsi
 
 | Bahagian | Fail | Tugas |

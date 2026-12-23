@@ -1,0 +1,32 @@
+# Lesen komponen
+
+Projek ini dibina untuk **kegunaan sendiri, bukan komersial**. Semak semula senarai ini sebelum mengedarkannya kepada orang lain.
+
+## Model AI
+
+| Model | Lesen | Dalam repositori? | Nota |
+|---|---|---|---|
+| Real-ESRGAN general x4v3 | BSD-3-Clause | Ya | |
+| YuNet | MIT | Ya | |
+| Real-ESRGAN x4plus | BSD-3-Clause | Tidak | Belum boleh dipasang |
+| LaMa (OpenCV) | Apache-2.0 untuk kod | Tidak; dimuat turun dengan izin | Lesen berat model perlu disahkan sebelum kegunaan komersial |
+| DDColor tiny | Apache-2.0 | Tidak; dimuat turun dengan izin | |
+| GFPGAN 1.4 | Apache-2.0 dengan bahagian bukan komersial | Tidak; dimuat turun dengan izin | **Kegunaan peribadi sahaja** |
+| CodeFormer | S-Lab 1.0 | Tidak | **Bukan komersial**; tidak digunakan |
+| DeepFilterNet3 | MIT atau Apache-2.0 | Tidak | Dirancang untuk Phase 5 |
+
+Sumber, versi dan SHA-256 ada dalam `models/manifest.json`.
+
+## Perisian
+
+| Komponen | Lesen |
+|---|---|
+| FFmpeg (melalui imageio-ffmpeg, dengan x264 dan x265) | **GPL**; aplikasi Windows menjalankannya sebagai program berasingan |
+| ONNX Runtime, FastAPI, Pydantic | MIT |
+| OpenCV | Apache-2.0 |
+| Pillow | MIT-CMU |
+| NumPy, Uvicorn, Flutter | BSD-3-Clause |
+| Python | PSF |
+| sqflite | BSD-2-Clause |
+
+Lesen penuh pakej Flutter dipaparkan dalam aplikasi Android di **Settings → Licenses**.
