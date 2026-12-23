@@ -53,7 +53,7 @@ Wajah (GFPGAN), pada Linux sahaja: 2 wajah ditemui, ketajaman 8.3 → 12.6, kese
 | Kemas kini semasa aplikasi terbuka; fail program lama dibuang | VERIFIED, CI Windows |
 | Nyahpasang; projek kekal | VERIFIED, CI Windows |
 | APK keluaran dibuka dalam emulator; kebenaran dan ONNX Runtime | VERIFIED, emulator Android 14 |
-| APK dan AAB ditandatangani dengan kunci sendiri | IN PROGRESS |
+| APK dan AAB ditandatangani dengan kunci sendiri | VERIFIED dalam CI dengan kunci sementara |
 | Draf keluaran GitHub daripada tag | IMPLEMENTED; belum dijalankan kerana memerlukan kunci anda |
 
 ## Peranti

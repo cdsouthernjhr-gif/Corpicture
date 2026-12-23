@@ -14,7 +14,7 @@
 | 7 | Device Bridge | VERIFIED antara emulator Android 14 dan enjin Windows yang berjalan pada Linux; Wi-Fi dan PC sebenar belum diuji |
 | 8 | Smart Processing Router | VERIFIED dalam emulator Android 14 |
 | 9 | Cloud Adapter | TESTED dengan pelayan sebenar dalam proses dan kontena, dari Linux dan emulator Android 14. Belum pernah dengan pelayan di internet |
-| 10 | Ujian dan keluaran | Pemasang VERIFIED dalam CI Windows; APK dan AAB bertandatangan IN PROGRESS. Keluaran pertama menunggu kunci Android anda dan ujian pada PC serta telefon anda. [Laporan](../testing/README.md) |
+| 10 | Ujian dan keluaran | Pemasang VERIFIED dalam CI Windows; APK dan AAB bertandatangan VERIFIED dalam CI dengan kunci sementara. Keluaran pertama menunggu kunci Android anda dan ujian pada PC serta telefon anda. [Laporan](../testing/README.md) |
 
 ## Modul
 
