@@ -23,6 +23,6 @@ if ($answer -notmatch '^READY') { Stop-Process -Id $app.Id -Force; throw 'The ha
 Write-Host $answer
 Stop-Process -Id $app.Id -Force   # the hardest case: the app has no chance to clean up
 Start-Sleep 6
-$left = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'restoreai\.' }
+$left = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'windows_engine|ai_engine' }
 if ($left) { throw "The backend is still running: $($left.CommandLine)" }
 Write-Host 'The backend stopped with the app.'

@@ -15,18 +15,18 @@ jobs:
         with:
           python-version: '3.11'
       - run: powershell -ExecutionPolicy Bypass -File tests\hardware_rules.tests.ps1
-      - run: powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -Yes
+      - run: powershell -ExecutionPolicy Bypass -File scripts\windows\setup_environment.ps1 -Yes
       - name: Second run skips what is installed
         run: |
-          $out = powershell -ExecutionPolicy Bypass -File scripts\install_dependencies.ps1
+          $out = powershell -ExecutionPolicy Bypass -File scripts\windows\install_dependencies.ps1
           if ("$out" -notmatch 'already installed') { throw "$out" }
-      - run: powershell -ExecutionPolicy Bypass -File scripts\verify_environment.ps1 -Yes
+      - run: powershell -ExecutionPolicy Bypass -File scripts\windows\verify_environment.ps1 -Yes
       - timeout-minutes: 8
         env:
           RESTOREAI_TEST_DOWNLOADS: '1'  # also test installing and running LaMa and DDColor
         run: |
-          .venv\Scripts\python -m pip install -q pytest httpx scikit-image
-          .venv\Scripts\python -m pytest -v tests --durations=5 -o faulthandler_timeout=100
+          .venv\Scripts\python -m pip install -q pytest pytest-xdist httpx scikit-image
+          .venv\Scripts\python -m pytest -v tests -n 4 --dist worksteal --durations=5 -o faulthandler_timeout=100
   app:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -36,16 +36,16 @@ jobs:
           git clone -q --depth 1 -b 3.50.4 https://github.com/flutter/flutter.git C:\flutter
           Add-Content $env:GITHUB_PATH 'C:\flutter\bin'
       - run: flutter pub get --enforce-lockfile
-        working-directory: app
+        working-directory: apps/windows
       - run: flutter analyze
-        working-directory: app
+        working-directory: apps/windows
       - run: flutter test
-        working-directory: app
-      - run: powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+        working-directory: apps/windows
+      - run: powershell -ExecutionPolicy Bypass -File scripts\windows\build_windows.ps1
       - run: powershell -ExecutionPolicy Bypass -File tests\app_smoke.ps1
       - run: |
           $env:RESTOREAI_DATA = Join-Path $env:TEMP 'clean-test'
-          powershell -ExecutionPolicy Bypass -File dist\RestoreAI\scripts\clean_temp.ps1
+          powershell -ExecutionPolicy Bypass -File dist\RestoreAI\scripts\windows\clean_temp.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

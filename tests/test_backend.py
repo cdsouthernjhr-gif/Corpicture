@@ -9,10 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-BACKEND = Path(__file__).resolve().parents[1] / "backend"
+BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
-from restoreai import hardware, inference_probe, jobs, repair, storage, upscale  # noqa: E402
-from restoreai.api import create_app  # noqa: E402
+from ai_engine.image import repair, upscale  # noqa: E402
+from ai_engine.inference import probe as inference_probe  # noqa: E402
+from windows_engine.processing import hardware, jobs  # noqa: E402
+from windows_engine.storage import temp as storage  # noqa: E402
+from windows_engine.api.app import create_app  # noqa: E402
 
 TOKEN = "test-token"
 
@@ -248,7 +251,7 @@ def test_recommended_profile():
 
 def start_server(data, parent_pid):
     import os
-    p = subprocess.Popen([sys.executable, "-m", "restoreai.server"], cwd=BACKEND, text=True,
+    p = subprocess.Popen([sys.executable, "-m", "windows_engine.api.server"], cwd=BACKEND, text=True,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "RESTOREAI_DATA": str(data),
                                                                      "RESTOREAI_PARENT_PID": str(parent_pid)})
     return p, json.loads(p.stdout.readline())
@@ -271,7 +274,7 @@ def test_clean_temp_command(tmp_path):
     old = tmp_path / "restoreai-temp" / "job-7"
     old.mkdir(parents=True)
     (old / "raw.bin").write_bytes(b"x")
-    out = subprocess.run([sys.executable, "-m", "restoreai.server", "--clean-temp"], cwd=BACKEND, text=True,
+    out = subprocess.run([sys.executable, "-m", "windows_engine.api.server", "--clean-temp"], cwd=BACKEND, text=True,
                          capture_output=True, env={**os.environ, "RESTOREAI_DATA": str(tmp_path)})
     assert out.returncode == 0, out.stderr
     assert not old.exists()
@@ -416,7 +419,7 @@ class Dark:
 
 @pytest.mark.parametrize("scale", [0.5, 1, 6])
 def test_face_change_stays_at_the_face(scale):
-    from restoreai import faces
+    from ai_engine.image import faces
     points = (faces.TEMPLATE / 4 + 60) * scale
     rgb = np.full((int(300 * scale), int(260 * scale), 3), 200, np.uint8)
     faces.restore_face(Dark(), rgb, points, 1.0)
@@ -428,7 +431,7 @@ def test_face_change_stays_at_the_face(scale):
 
 
 def test_face_at_the_photo_edge():
-    from restoreai import faces
+    from ai_engine.image import faces
     rgb = np.full((100, 100, 3), 200, np.uint8)
     faces.restore_face(Dark(), rgb, faces.TEMPLATE / 4 - 50, 1.0)
     assert rgb[5, 5].max() < 100 and rgb[95, 95].min() == 200

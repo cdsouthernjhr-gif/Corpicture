@@ -12,7 +12,8 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_backend import add_photo, api, wait  # noqa: E402,F401
-from restoreai import movie, scenes, video  # noqa: E402
+from ai_engine.video import media as video  # noqa: E402
+from ai_engine.video import movie, scenes  # noqa: E402
 
 
 def picture(n, w=320, h=240, scene=0):
@@ -329,9 +330,9 @@ def test_real_color_on_video(api, tmp_path):  # noqa: F811
 
 def test_projects_of_the_version_without_video_are_kept(tmp_path):
     import sqlite3
-    from restoreai import db as db_mod
+    from windows_engine.storage import db as db_mod
     con = sqlite3.connect(tmp_path / "old.db")
-    con.executescript(db_mod.SCHEMA + "PRAGMA user_version=1;"
+    con.executescript(db_mod.VERSIONS[0] + "PRAGMA user_version=1;"
                       "INSERT INTO projects VALUES (1,'Family','','2026','2026');"
                       "INSERT INTO media_files VALUES (1,1,'a.png','photo',5,10,10,'2026');")
     con.close()

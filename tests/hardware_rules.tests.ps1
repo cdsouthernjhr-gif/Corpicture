@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '..\scripts\lib\hardware_rules.ps1')
+. (Join-Path $PSScriptRoot '..\scripts\windows\lib\hardware_rules.ps1')
 $script:failed = 0
 function Assert-Equal($Actual, $Expected, [string]$What) {
     if ($Actual -ne $Expected) { Write-Host "FAIL $What : expected '$Expected', got '$Actual'"; $script:failed++ } else { Write-Host "ok   $What" }

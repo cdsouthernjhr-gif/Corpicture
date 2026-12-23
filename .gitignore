@@ -5,4 +5,4 @@ __pycache__/
 .pytest_cache/
 /dist/
 # The app targets Windows; create this folder only to try the app on Linux.
-/app/linux/
+/apps/windows/linux/
