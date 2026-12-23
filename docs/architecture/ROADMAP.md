@@ -10,10 +10,10 @@
 | 3 | Foto Windows | VERIFIED dalam CI Windows |
 | 4 | Video Windows | VERIFIED dalam CI Windows |
 | 5 | Audio Windows | VERIFIED dalam CI Windows; main balik hanya TESTED pada Linux |
-| 6 | AI pada Android | IN PROGRESS |
-| 7 | Device Bridge | IN PROGRESS |
-| 8 | Smart Processing Router | IN PROGRESS |
-| 9 | Cloud Adapter | TESTED dengan proses pelayan sebenar pada mesin yang sama. Belum pernah dengan pelayan di internet |
+| 6 | AI pada Android | VERIFIED dalam emulator Android 14; telefon sebenar belum diuji |
+| 7 | Device Bridge | VERIFIED antara emulator Android 14 dan enjin Windows yang berjalan pada Linux; Wi-Fi dan PC sebenar belum diuji |
+| 8 | Smart Processing Router | VERIFIED dalam emulator Android 14 |
+| 9 | Cloud Adapter | TESTED dengan pelayan sebenar dalam proses dan kontena, dari Linux dan emulator Android 14. Belum pernah dengan pelayan di internet |
 | 10 | Pemasang, tandatangan dan keluaran | NOT STARTED |
 
 ## Modul
@@ -32,9 +32,10 @@
 | Bunyi dibersihkan dalam video | VERIFIED | Windows CI |
 | Intel GPU (DirectML) | IMPLEMENTED | Belum pernah pada Intel GPU sebenar |
 | Android: projek, media, fakta peranti | VERIFIED | Emulator Android 14 (x86_64). Pemilih fail sistem dan telefon sebenar belum diuji |
-| Device Bridge: pasangan, token, penghantaran bersambung, kerja jauh | IN PROGRESS | – |
-| Smart Processing Router | IN PROGRESS | – |
-| Cloud: penyedia, persetujuan, barisan, had, anggaran kos, pemadaman | TESTED | Linux, dengan proses pelayan sebenar. Pelayan di internet belum diuji |
+| Android: AI foto dan bunyi pada telefon, kerja latar belakang, muat turun model | VERIFIED | Emulator Android 14, dengan LaMa dan DDColor sebenar |
+| Device Bridge: pasangan, token, penghantaran bersambung, kerja jauh | VERIFIED | Emulator Android 14 dengan enjin sebenar pada Linux; bahagian PC juga dalam Windows CI. Wi-Fi sebenar dan imbasan QR dengan kamera belum diuji |
+| Smart Processing Router | VERIFIED | Emulator Android 14, termasuk ukuran laju telefon |
+| Cloud: penyedia, persetujuan, barisan, had, anggaran kos, pemadaman | TESTED | Linux, kontena Docker, Windows CI dan emulator Android 14, semuanya pada mesin yang sama dengan pelayan. Pelayan di internet belum diuji |
 | Cloud: penyegerakan projek, pengedaran model, bil | NOT STARTED | – |
 
 ## Syarat siap bagi phase seterusnya
