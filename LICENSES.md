@@ -22,7 +22,7 @@ Sumber, versi dan SHA-256 ada dalam `models/manifest.json`.
 | Komponen | Lesen |
 |---|---|
 | FFmpeg (melalui imageio-ffmpeg, dengan x264 dan x265) | **GPL**; aplikasi Windows menjalankannya sebagai program berasingan |
-| ONNX Runtime, FastAPI, Pydantic | MIT |
+| ONNX Runtime (Windows dan Android), FastAPI, Pydantic | MIT |
 | OpenCV | Apache-2.0 |
 | Pillow | MIT-CMU |
 | NumPy, Uvicorn, Flutter | BSD-3-Clause |

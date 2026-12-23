@@ -3,7 +3,11 @@
 ## 0.2.0 (belum dikeluarkan)
 
 - Pemulihan audio: buang bunyi latar (AI untuk suara, penapis lembut untuk muzik), dengung, desis dan klik; kejelasan, kelantangan, pratonton dan perbandingan A/B. Video boleh dieksport dengan bunyi yang dibersihkan.
-- Aplikasi Android pertama: projek, import foto, video dan audio, fakta peranti. Belum ada pemulihan.
+- Android memulihkan sendiri tanpa PC: besarkan dan bersihkan foto, baiki dengan berus, warnakan, bersihkan bunyi rakaman dan video.
+- Android: kerja berjalan di latar belakang dengan jeda, sambung dan batal; menunggu apabila telefon panas, berhenti sementara apabila bateri rendah atau storan penuh.
+- Android: model besar dimuat turun hanya selepas anda bersetuju, disemak dengan SHA-256 dan boleh dipadam. Aplikasi kini mempunyai kebenaran internet untuk tujuan ini.
+- APK berasingan bagi setiap jenis pemproses.
+- Aplikasi Android pertama: projek, import foto, video dan audio, fakta peranti.
 - Susunan monorepo V3 dengan pakej kongsi dan satu skema pangkalan data.
 - Editor foto dengan undo dan redo; saiz sasaran HD, Full HD, 4K dan sendiri; preset dan ketepuan warna.
 - Preset video, H.265, bitrate, kadar bingkai, tanpa audio, folder hasil, anggaran cakera dan RAM.

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -6,7 +8,7 @@ plugins {
 
 // The engine is tested on a PC in android_engine/. Both use the same version of ONNX Runtime.
 val engine = rootProject.file("../../../android_engine")
-val runtime = java.util.Properties().apply { engine.resolve("gradle.properties").inputStream().use(::load) }.getProperty("onnxruntime")!!
+val runtime = Properties().apply { engine.resolve("gradle.properties").inputStream().use(::load) }.getProperty("onnxruntime")!!
 
 android {
     sourceSets["main"].kotlin.directories.add(engine.resolve("src/main/kotlin").path)

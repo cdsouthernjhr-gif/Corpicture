@@ -44,4 +44,32 @@ Setiap projek boleh dieksport sebagai fail kecil dan dibuka pada PC atau Android
 
 # Android
 
-Versi ini menyimpan projek dan mengimport foto, video serta audio. **Pemulihan pada Android belum dibina.** Aplikasi menyimpan salinan sendiri; fail asal dalam galeri tidak disentuh.
+Aplikasi menyimpan salinan sendiri; fail asal dalam galeri tidak disentuh. Semua pemulihan berjalan pada telefon, tanpa PC.
+
+## Foto
+
+Tambah foto, buka foto itu, kemudian pilih:
+
+| Butang | Fungsi |
+|---|---|
+| Enlarge or clean | Bersihkan pada saiz asal, atau besarkan 2x atau 4x |
+| Repair damage | Cat atas calar dan koyak dengan jari. Dua jari untuk zum dan gerak. Model 93 MB |
+| Add color | Warnakan foto hitam putih. Warna ialah anggaran AI. Model 135 MB |
+
+Dua fungsi terakhir memuat turun modelnya sekali, selepas anda bersetuju. Untuk menggabungkan langkah, tekan **Restore the result further**.
+
+## Bunyi
+
+Buka rakaman atau video. Pilih *Speech* untuk percakapan atau *Music* untuk muzik, tekan **Preview 15 seconds** dan bandingkan, kemudian mulakan. Bagi video, hanya bunyinya berubah; gambar disalin tanpa perubahan.
+
+## Semasa kerja berjalan
+
+- Anda boleh meninggalkan aplikasi. Notifikasi menunjukkan kemajuan.
+- Pembesaran dan muat turun boleh dijeda. Kerja lain hanya boleh dibatalkan, dan bermula semula jika terganggu.
+- Kerja menunggu apabila telefon terlalu panas, dan berhenti sementara apabila bateri di bawah 15% tanpa pengecas atau storan hampir penuh. Tekan **Continue** untuk menyambung.
+
+Hasil disimpan dalam aplikasi. Tekan **Save in Downloads** untuk salinan dalam `Download/RestoreAI`. **Menyahpasang aplikasi memadam semua hasil yang belum disalin.**
+
+## Guna aplikasi Windows untuk
+
+Gambar video, wajah, pengesanan calar automatik, bunyi klik, editor foto, foto melebihi 60 juta piksel (24 juta untuk pembaikan) dan rakaman melebihi 3 jam.

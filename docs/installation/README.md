@@ -11,9 +11,9 @@ Python dan FFmpeg sudah disertakan. Keperluan: Windows 10 atau 11 64-bit, RAM 8 
 ## Android
 
 1. Muat turun `RestoreAI-Studio-Android` daripada larian yang sama dan ekstrak.
-2. Salin `app-release.apk` ke telefon dan buka. Android akan meminta kebenaran untuk memasang daripada sumber ini.
+2. Salin `app-arm64-v8a-release.apk` ke telefon (`armeabi-v7a` untuk telefon 32-bit lama, `x86_64` untuk emulator) dan buka. Android akan meminta kebenaran untuk memasang daripada sumber ini.
 
-Keperluan: Android 10 atau lebih baharu. APK ini ditandatangani dengan kunci ujian. Versi dengan kunci lain perlu dinyahpasang dahulu, dan **itu memadam projek serta salinan media dalam aplikasi**. Eksport dahulu apa yang anda perlukan.
+Keperluan: Android 10 atau lebih baharu. Pembesaran dan bunyi memerlukan kira-kira 250 MB RAM kosong, pembaikan 700 MB dan pewarnaan 1.3 GB. APK ini ditandatangani dengan kunci ujian. Versi dengan kunci lain perlu dinyahpasang dahulu, dan **itu memadam projek serta salinan media dalam aplikasi**. Eksport dahulu apa yang anda perlukan.
 
 ## Membina sendiri
 
@@ -30,4 +30,4 @@ Keperluan: Android 10 atau lebih baharu. APK ini ditandatangani dengan kunci uji
 
 Jalankan dengan `powershell -ExecutionPolicy Bypass -File <skrip>`.
 
-Ujian: `python -m pytest tests`; `flutter test` dalam `apps/windows` dan `apps/android`; `dart test` dalam `packages/shared_core`.
+Ujian: `python -m pytest tests`; `flutter test` dalam `apps/windows` dan `apps/android`; `dart test` dalam `packages/shared_core`; `apps/android/android/gradlew -p android_engine test` untuk enjin Android tanpa telefon (selepas `flutter build apk` sekali).

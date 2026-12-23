@@ -15,3 +15,7 @@ Setiap ralat dalam aplikasi menyatakan punca dan cara membaikinya. Log: **Settin
 | "Not found on this PC" | Fail telah dipindahkan. Letakkan semula, atau tambah sekali lagi |
 | Senarai projek rosak | Aplikasi menggunakan sandaran harian secara automatik dan menyimpan fail yang rosak |
 | Android: "This file cannot be opened" | Format itu tidak dikenali oleh telefon, atau failnya rosak |
+| Android: "This needs about … MB of free memory" | Tutup aplikasi lain dan cuba lagi. Jika masih gagal, telefon itu terlalu kecil untuk model tersebut; guna Windows |
+| Android: "Waiting until the device is cooler" | Biarkan. Kerja bersambung sendiri selepas telefon sejuk |
+| Android: kerja menjadi *Paused* selepas aplikasi ditutup | Sesetengah telefon menghentikan aplikasi untuk menjimatkan bateri. Tekan **Continue**, dan benarkan RestoreAI berjalan di latar belakang dalam tetapan bateri |
+| Android: muat turun model terputus | Tekan **Download** semula; ia bersambung dari tempat terakhir |

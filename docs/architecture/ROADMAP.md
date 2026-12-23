@@ -9,8 +9,8 @@
 | 2 | Enjin AI Windows | VERIFIED dalam CI Windows |
 | 3 | Foto Windows | VERIFIED dalam CI Windows |
 | 4 | Video Windows | VERIFIED dalam CI Windows |
-| 5 | Audio Windows | TESTED pada Linux; lihat jadual di bawah |
-| 6 | AI pada Android | NOT STARTED |
+| 5 | Audio Windows | VERIFIED dalam CI Windows; main balik hanya TESTED pada Linux |
+| 6 | AI pada Android | IN PROGRESS |
 | 7 | Device Bridge | NOT STARTED |
 | 8 | Smart Processing Router | NOT STARTED |
 | 9 | Cloud Adapter | NOT STARTED; memerlukan keputusan anda tentang pelayan dan kos |
@@ -27,9 +27,9 @@
 | Wajah (GFPGAN) | TESTED | Linux sahaja, dengan model sebenar |
 | Editor foto | VERIFIED | Windows CI; dipandu dengan tetikus pada Linux |
 | Video: penapis, babak, bingkai, eksport H.264/H.265 | VERIFIED | Windows CI |
-| Audio: bunyi latar, dengung, desis, klik, kelantangan, eksport | TESTED | Linux |
+| Audio: bunyi latar, dengung, desis, klik, kelantangan, eksport | VERIFIED | Windows CI |
 | Audio: main balik dan pertukaran A/B | TESTED | Linux dengan peranti bunyi maya. Belum pernah pada Windows, kerana mesin CI tiada peranti bunyi |
-| Bunyi dibersihkan dalam video | TESTED | Linux |
+| Bunyi dibersihkan dalam video | VERIFIED | Windows CI |
 | Intel GPU (DirectML) | IMPLEMENTED | Belum pernah pada Intel GPU sebenar |
 | Android: projek, media, fakta peranti | VERIFIED | Emulator Android 14 (x86_64). Pemilih fail sistem dan telefon sebenar belum diuji |
 | Mod Windows Connected, Cloud | NOT STARTED | – |

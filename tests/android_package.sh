@@ -13,5 +13,12 @@ found=$(echo "$info" | grep -oP "uses-permission: name='android\.permission\.\K[
 manifest=$("$aapt" dump xmltree --file AndroidManifest.xml "$apk")
 grep -q 'allowBackup.*=false' <<<"$manifest" || { echo "Backup is on."; exit 1; }
 grep -q 'usesCleartextTraffic.*=false' <<<"$manifest" || { echo "Unprotected connections are allowed."; exit 1; }
+# The release build removes unused code. What ONNX Runtime calls from C++ must still be there.
+dex=$(mktemp -d)
+unzip -q "$apk" '*.dex' -d "$dex"
+"${aapt%aapt2}dexdump" "$dex"/*.dex | grep "Class descriptor" >"$dex/classes"
+for c in TensorInfo OnnxTensor OrtException NodeInfo; do
+  grep -q "'Lai/onnxruntime/$c;'" "$dex/classes" || { echo "ONNX Runtime is not complete: $c"; exit 1; }
+done
 unzip -l "$apk" | grep -E "\.onnx|libonnxruntime|libapp" || true
 ls -l "$folder"/*.apk

@@ -1,18 +1,18 @@
 # Kajian kebolehlaksanaan
 
-"Diuji" bermaksud model itu benar-benar dijalankan. Yang lain ialah penilaian daripada saiz dan RAM yang diukur pada CPU Linux; ia bukan hasil ujian Android.
+"Diuji" bermaksud model itu benar-benar dijalankan. Yang lain ialah penilaian daripada saiz dan RAM yang diukur pada CPU Linux; ia bukan hasil ujian Android. Kelajuan pada telefon sebenar **belum diukur**.
 
 | Fungsi | Model | Windows CPU 16 GB | Android | Cloud |
 |---|---|---|---|---|
-| Besarkan dan bersihkan foto | Real-ESRGAN general x4v3, 5 MB | Diuji | Sesuai; calon pertama Phase 6 | Tidak perlu |
+| Besarkan dan bersihkan foto | Real-ESRGAN general x4v3, 5 MB | Diuji | Dibina; ~250 MB RAM | Tidak perlu |
 | Besarkan foto, kualiti lebih tinggi | Real-ESRGAN x4plus, 67 MB | Boleh, 2–3 minit bagi foto 1 MP; berat sebenar belum diuji | Terlalu perlahan untuk kebanyakan telefon | Sesuai |
-| Calar dan koyak | LaMa, 93 MB, ~900 MB RAM | Diuji | Mungkin pada telefon 8 GB; perlu ukuran | Sesuai |
-| Warna | DDColor tiny, 135 MB, ~1.5 GB RAM | Diuji | Mungkin pada 8–12 GB; perlu ukuran | Sesuai |
+| Calar dan koyak | LaMa, 93 MB, ~900 MB RAM | Diuji | Dibina; model sahaja ~540 MB RAM | Sesuai |
+| Warna | DDColor tiny, 135 MB, ~1.5 GB RAM | Diuji | Dibina; model sahaja ~1.25 GB RAM, jadi telefon 4 GB mungkin tidak mampu | Sesuai |
 | Wajah | GFPGAN 1.4, 340 MB | Diuji | Tidak dicadangkan | Perlu semakan lesen |
-| Video, penapis biasa | FFmpeg dan OpenCV | Diuji, lebih laju daripada masa main bagi video kecil | Boleh melalui MediaCodec; ditulis semula | Tidak perlu |
+| Video, penapis biasa | FFmpeg dan OpenCV | Diuji, lebih laju daripada masa main bagi video kecil | Belum; hanya bunyi video | Tidak perlu |
 | Video, AI setiap bingkai | general x4v3 | Diuji; 1 minit video mengambil masa berjam-jam | Tidak dicadangkan; bateri dan haba | **Pilihan terbaik** |
 | Tambah bingkai | Penapis FFmpeg | Diuji; pergerakan pantas boleh kabur | Tidak dirancang | Model khas mungkin |
-| Bunyi pertuturan | DeepFilterNet3, 8 MB | Diuji: kira-kira 15 kali lebih laju daripada masa main, RAM 332 MB | Dijangka sesuai | Tidak perlu |
+| Bunyi pertuturan | DeepFilterNet3, 8 MB | Diuji: kira-kira 15 kali lebih laju daripada masa main, RAM 332 MB | Dibina | Tidak perlu |
 
 ## Keputusan
 
