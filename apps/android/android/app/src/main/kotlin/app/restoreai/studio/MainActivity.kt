@@ -1,10 +1,12 @@
 package app.restoreai.studio
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
@@ -25,8 +27,10 @@ import android.provider.OpenableColumns
 import android.util.Size
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -35,7 +39,7 @@ import java.util.concurrent.Executors
 private const val PICK = 7001
 private const val SPARE_BYTES = 200L * 1024 * 1024
 
-private class AppError(val code: String, message: String) : Exception(message)
+class AppError(val code: String, message: String) : Exception(message)
 
 /** Everything that needs Android itself: device facts, choosing, copying and measuring files. */
 class MainActivity : FlutterActivity() {
@@ -46,9 +50,19 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "restoreai/device").setMethodCallHandler(::handle)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "restoreai/jobs").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                Jobs.listener = events::success
+            }
+
+            override fun onCancel(arguments: Any?) {
+                Jobs.listener = null
+            }
+        })
     }
 
     override fun onDestroy() {
+        Jobs.listener = null // the work itself goes on in its service
         worker.shutdown() // a copy that is running may finish
         super.onDestroy()
     }
@@ -66,15 +80,47 @@ class MainActivity : FlutterActivity() {
             "export" -> run(result) {
                 export(call.argument("path")!!, call.argument("name")!!, call.argument("mime")!!)
             }
+            "jobs" -> run(result) {
+                Jobs.open(applicationContext)
+                Jobs.all()
+            }
+            "startJob" -> run(result) {
+                Jobs.open(applicationContext)
+                val job = Jobs.add(call.argument("id")!!, JSONObject(call.argument<String>("spec")!!))
+                try {
+                    work()
+                } catch (e: Exception) {
+                    Jobs.stop(job.id, "interrupted") // Android does not allow it right now
+                    throw AppError("DEVICE_ERROR", "Android did not allow the work to start. Open the app and continue it.")
+                }
+            }
+            "stopJob" -> run(result) {
+                Jobs.open(applicationContext)
+                Jobs.stop(call.argument("id")!!, if (call.argument<Boolean>("keep") == true) "interrupted" else "cancelled")
+            }
+            "forgetJob" -> run(result) {
+                Jobs.open(applicationContext)
+                Jobs.forget(call.argument("id")!!)
+            }
             else -> result.notImplemented()
         }
+    }
+
+    /** The work goes on when the app is left. The notification that shows it needs a permission since Android 13. */
+    private fun work() {
+        main.post {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0) // refused: the work is done all the same
+            }
+        }
+        WorkService.start(applicationContext)
     }
 
     private fun run(result: MethodChannel.Result, work: () -> Any?) {
         worker.execute {
             try {
                 val value = work()
-                main.post { result.success(value) }
+                main.post { result.success(if (value == Unit) null else value) }
             } catch (e: AppError) {
                 main.post { result.error(e.code, e.message, null) }
             } catch (e: Exception) {

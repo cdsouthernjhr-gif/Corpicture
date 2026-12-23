@@ -33,12 +33,17 @@
       ],
       "platforms": [
         "windows",
-        "android_planned"
+        "android"
       ],
       "runtime": "onnxruntime",
       "min_free_ram_mb": 600,
       "quality": "Good on ordinary photos; smooths skin",
-      "limits": "Up to 4x. Frames are processed one by one."
+      "limits": "Up to 4x. Frames are processed one by one.",
+      "android": {
+        "ram_mb": 250,
+        "lean": false,
+        "asset": "bundled/realesr-general-x4v3.onnx"
+      }
     },
     {
       "id": "yunet-2023mar",
@@ -120,7 +125,9 @@
       "providers": [
         "CPUExecutionProvider"
       ],
-      "peak_ram_mb_measured": {"stereo_30_min": 332},
+      "peak_ram_mb_measured": {
+        "stereo_30_min": 332
+      },
       "status": "tested_cpu",
       "notes": "The three official files joined into one with tools/convert_deepfilternet_to_onnx.py. The result matches the official program to 44 dB. For speech, not music.",
       "tasks": [
@@ -128,14 +135,19 @@
       ],
       "platforms": [
         "windows",
-        "android_planned"
+        "android"
       ],
       "runtime": "onnxruntime",
       "min_free_ram_mb": 550,
       "quality": "Removes most background noise around a voice",
       "limits": "For speech only. Music and singing are damaged. Very faint words can disappear.",
       "bundled_file": "models/bundled/deepfilternet3.onnx",
-      "bundled_sha256": "469d49d4db859449b06fceb8d459a0e77bc5228d9f424c19a34c521729c6ce31"
+      "bundled_sha256": "469d49d4db859449b06fceb8d459a0e77bc5228d9f424c19a34c521729c6ce31",
+      "android": {
+        "ram_mb": 250,
+        "lean": false,
+        "asset": "bundled/deepfilternet3.onnx"
+      }
     },
     {
       "id": "lama-opencv",
@@ -163,12 +175,17 @@
         "photo_repair"
       ],
       "platforms": [
-        "windows"
+        "windows",
+        "android"
       ],
       "runtime": "onnxruntime",
       "min_free_ram_mb": 900,
       "quality": "Good on scratches, blurry on large holes",
-      "limits": "CPU only (opset 21)."
+      "limits": "CPU only (opset 21).",
+      "android": {
+        "ram_mb": 700,
+        "lean": false
+      }
     },
     {
       "id": "lama-carve-fp32",
@@ -227,12 +244,17 @@
         "video_colorize"
       ],
       "platforms": [
-        "windows"
+        "windows",
+        "android"
       ],
       "runtime": "onnxruntime",
       "min_free_ram_mb": 1600,
       "quality": "Plausible colors, clothes often wrong",
-      "limits": "Colors are estimates."
+      "limits": "Colors are estimates.",
+      "android": {
+        "ram_mb": 1300,
+        "lean": true
+      }
     },
     {
       "id": "gfpgan-1.4",

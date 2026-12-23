@@ -3,14 +3,32 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_core/shared_core.dart';
 
-import 'app_state.dart';
-import 'widgets.dart';
+import 'compare.dart';
+
+/// One brush stroke in photo pixels. The backend draws the same strokes.
+class Stroke {
+  Stroke(this.width, this.erase, Offset start, {this.color}) : points = [start];
+  final double width;
+  final bool erase;
+  final String? color; // #rrggbb, only when recoloring
+  final List<Offset> points;
+
+  Json toJson() => {
+    'points': [
+      for (final p in points) ...[p.dx.roundToDouble(), p.dy.roundToDouble()],
+    ],
+    'width': width,
+    'erase': erase,
+    'color': ?color,
+  };
+}
 
 Color hexColor(String hex) => Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
 
-/// Lets the user mark damage on a photo. The left button paints, the wheel zooms,
-/// the right button moves the photo.
+/// Lets the user mark damage on a photo. The left button or one finger paints, the wheel
+/// zooms, the right button moves the photo, and two fingers do both.
 class MaskPainter extends StatefulWidget {
   const MaskPainter({
     super.key,
@@ -42,6 +60,7 @@ class _MaskPainterState extends State<MaskPainter> {
   Offset pan = Offset.zero; // of the photo's centre, in screen pixels
   Offset? cursor;
   Stroke? current;
+  final _fingers = <int, Offset>{};
   ui.Image? suggestion;
   Object? _decoded;
 
@@ -117,6 +136,17 @@ class _MaskPainterState extends State<MaskPainter> {
             });
           },
           onPointerDown: (e) {
+            if (e.kind == PointerDeviceKind.touch) {
+              _fingers[e.pointer] = e.localPosition;
+              if (_fingers.length == 2) {
+                // The first finger was not meant to paint.
+                setState(() {
+                  if (widget.strokes.remove(current)) current = null;
+                  cursor = null;
+                });
+              }
+              if (_fingers.length > 1) return;
+            }
             if (!widget.enabled || e.buttons != kPrimaryButton) return;
             setState(() {
               cursor = e.localPosition;
@@ -125,6 +155,22 @@ class _MaskPainterState extends State<MaskPainter> {
             });
           },
           onPointerMove: (e) => setState(() {
+            if (_fingers.containsKey(e.pointer)) {
+              final old = _fingers[e.pointer]!;
+              _fingers[e.pointer] = e.localPosition;
+              if (_fingers.length == 1 && !widget.enabled) pan += e.localDelta;
+              if (_fingers.length > 1) {
+                final other = _fingers.entries.firstWhere((f) => f.key != e.pointer).value;
+                final was = (old - other).distance, now = (e.localPosition - other).distance;
+                final next = (zoom * (was < 1 ? 1 : now / was)).clamp(1.0, 16.0);
+                final middle = (e.localPosition + other) / 2 - view.center(Offset.zero);
+                pan = next == 1
+                    ? Offset.zero
+                    : middle - ((old + other) / 2 - view.center(Offset.zero) - pan) * (next / zoom);
+                zoom = next;
+              }
+              if (_fingers.length > 1 || current == null) return;
+            }
             cursor = e.localPosition;
             if (current != null) {
               final p = toPhoto(e.localPosition);
@@ -136,8 +182,14 @@ class _MaskPainterState extends State<MaskPainter> {
               pan += e.delta;
             }
           }),
-          onPointerUp: (_) => end(),
-          onPointerCancel: (_) => end(),
+          onPointerUp: (e) {
+            if (_fingers.remove(e.pointer) != null) setState(() => cursor = null);
+            end();
+          },
+          onPointerCancel: (e) {
+            _fingers.remove(e.pointer);
+            end();
+          },
           child: ClipRect(
             child: Stack(
               fit: StackFit.expand,

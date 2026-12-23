@@ -2,9 +2,16 @@
 # On a running emulator: the integration test, then the release APK as a user would open it.
 set -euo pipefail
 cd "$(dirname "$0")/../apps/android"
-flutter test integration_test -d emulator-5554
+# Work must run in a foreground service, or Android would stop it when the user leaves the app.
+seen=$(mktemp)
+(while sleep 3; do adb shell dumpsys activity services app.restoreai.studio 2>/dev/null | grep -m1 'isForeground=true' >>"$seen" || true; done) &
+watcher=$!
+flutter test integration_test/app_test.dart -d emulator-5554
+kill "$watcher"
+[ -s "$seen" ] || { echo "The work did not run in a foreground service."; exit 1; }
+echo "Foreground service: $(head -1 "$seen")"
 adb uninstall app.restoreai.studio >/dev/null 2>&1 || true
-adb install build/app/outputs/flutter-apk/app-release.apk
+adb install build/app/outputs/flutter-apk/app-x86_64-release.apk
 adb logcat -c
 adb shell am start -W -n app.restoreai.studio/.MainActivity
 sleep 6

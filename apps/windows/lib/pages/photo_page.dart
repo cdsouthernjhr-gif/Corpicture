@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../face_picker.dart';
-import '../mask_painter.dart';
 import '../widgets.dart';
 
 const _photos = XTypeGroup(label: 'Photos', extensions: ['jpg', 'jpeg', 'png', 'bmp', 'tif', 'tiff', 'webp']);

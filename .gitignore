@@ -9,8 +9,12 @@ __pycache__/
 .dart_tool/
 /packages/*/pubspec.lock
 /database/pubspec.lock
+/models/pubspec.lock
 # Keys for signing the Android app
 *.jks
 *.keystore
 key.properties
 packages/*/build/
+/android_engine/build/
+/android_engine/.gradle/
+/android_engine/.kotlin/

@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_core/shared_core.dart';
+import 'package:shared_ui/shared_ui.dart';
 
 import 'backend.dart';
-import 'sound_player.dart';
 
 export 'package:shared_core/shared_core.dart' show Json;
 
@@ -70,24 +69,6 @@ class EditHistory {
 
   void undo() => _at--;
   void redo() => _at++;
-}
-
-/// One brush stroke in photo pixels. The backend draws the same strokes.
-class Stroke {
-  Stroke(this.width, this.erase, Offset start, {this.color}) : points = [start];
-  final double width;
-  final bool erase;
-  final String? color; // #rrggbb, only when recoloring
-  final List<Offset> points;
-
-  Json toJson() => {
-    'points': [
-      for (final p in points) ...[p.dx.roundToDouble(), p.dy.roundToDouble()],
-    ],
-    'width': width,
-    'erase': erase,
-    'color': ?color,
-  };
 }
 
 /// What the user marked as damaged on one photo. Kept while the app is open.

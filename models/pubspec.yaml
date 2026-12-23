@@ -1,0 +1,14 @@
+name: restoreai_models
+description: The model list and the small models. The Windows engine reads this folder directly; the Android app gets the same files as assets.
+publish_to: none
+version: 0.2.0
+environment:
+  sdk: ^3.14.4
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  assets:
+    - manifest.json
+    - bundled/realesr-general-x4v3.onnx
+    - bundled/deepfilternet3.onnx

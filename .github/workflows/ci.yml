@@ -65,7 +65,7 @@ jobs:
           retention-days: 30
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -82,9 +82,11 @@ jobs:
         working-directory: packages/shared_core
       - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test
         working-directory: apps/android
-      - run: flutter build apk --release && flutter build appbundle --release && ls -l build/app/outputs/*/release
+      - run: flutter build apk --release --split-per-abi && flutter build appbundle --release && ls -l build/app/outputs/*/release
         working-directory: apps/android
       - run: bash tests/android_package.sh
+      - name: Test the engine without a phone
+        run: apps/android/android/gradlew -p android_engine test --console=plain
       - name: Allow the emulator to use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -94,6 +96,8 @@ jobs:
           api-level: 34
           arch: x86_64
           target: default
+          ram-size: 4096M
+          cores: 4
           profile: pixel_6
           disable-animations: true
           script: bash tests/android_smoke.sh
@@ -106,6 +110,6 @@ jobs:
         with:
           name: RestoreAI-Studio-Android
           path: |
-            apps/android/build/app/outputs/flutter-apk/app-release.apk
+            apps/android/build/app/outputs/flutter-apk/app-*-release.apk
             apps/android/build/app/outputs/bundle/release/app-release.aab
           retention-days: 30

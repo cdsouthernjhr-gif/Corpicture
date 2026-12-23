@@ -4,7 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// The engine is tested on a PC in android_engine/. Both use the same version of ONNX Runtime.
+val engine = rootProject.file("../../../android_engine")
+val runtime = java.util.Properties().apply { engine.resolve("gradle.properties").inputStream().use(::load) }.getProperty("onnxruntime")!!
+
 android {
+    sourceSets["main"].kotlin.directories.add(engine.resolve("src/main/kotlin").path)
     namespace = "app.restoreai.studio"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -34,6 +39,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:$runtime")
 }
 
 flutter {

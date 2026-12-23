@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_core/shared_core.dart';
 import 'package:shared_ui/shared_ui.dart';
 
 import 'app_state.dart';
+import 'restore.dart';
 
 const _icons = {'photo': Icons.photo_outlined, 'video': Icons.movie_outlined, 'audio': Icons.graphic_eq_outlined};
 const _titles = {'photo': 'Photos', 'video': 'Videos', 'audio': 'Audio'};
@@ -25,6 +28,7 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = state.capabilities;
+    final open = state.jobs.where((j) => const ['queued', 'running', 'interrupted'].contains(j['status'])).toList();
     return PageFrame(
       title: 'Home',
       child: Column(
@@ -49,11 +53,17 @@ class HomePage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
+          if (open.isNotEmpty) ...[
+            Text('Work in progress', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 10),
+            for (final j in open) JobTile(state, j, key: ValueKey(j['id']), named: true),
+            const SizedBox(height: 10),
+          ],
           const Section(
-            title: 'What this version can do',
+            title: 'On this device',
             child: Text(
-              'It keeps projects and imports photos, videos and audio. '
-              'Restoring on Android is not built yet. Restore on the Windows app until then.',
+              'Enlarge, clean, repair and color photos, and clean the sound of recordings and videos, '
+              'without internet. Restoring the pictures of a video and faces needs the Windows app.',
             ),
           ),
           if (state.projects.isNotEmpty) ...[
@@ -176,26 +186,72 @@ class _MediaPictureState extends State<MediaPicture> {
 Future<void> openMedia(BuildContext context, AppState state, Json media) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MediaDetails(state, media)));
 
-class MediaDetails extends StatelessWidget {
+class MediaDetails extends StatefulWidget {
   const MediaDetails(this.state, this.media, {super.key});
   final AppState state;
   final Json media;
+  @override
+  State<MediaDetails> createState() => _MediaDetailsState();
+}
+
+class _MediaDetailsState extends State<MediaDetails> {
+  int? shown; // the chosen result; null: the last one
+  bool original = false;
+
+  AppState get state => widget.state;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: state, builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) {
+    final media = widget.media;
     final info = media['info'] as Json? ?? const {}, missing = media['missing'] == true;
+    final photo = media['kind'] == 'photo';
     final project = state.projects.where((p) => p['id'] == media['project_id']).firstOrNull;
+    final jobs = photo ? state.jobs.where((j) => j['media_id'] == media['id']).toList() : const <Json>[];
+    final done = jobs.where((j) => j['status'] == 'done' && File('${j['output_path']}').existsSync());
+    final result = original ? null : done.where((j) => j['id'] == shown).firstOrNull ?? done.firstOrNull;
     return Scaffold(
       appBar: AppBar(title: Text(fileName(media['path'] as String))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            SizedBox(
-              height: MediaQuery.sizeOf(context).height * 0.45,
-              child: InteractiveViewer(maxScale: 8, child: SizedBox.expand(child: MediaPicture(state, media))),
-            ),
-            const SizedBox(height: 16),
+            if (media['kind'] != 'audio') ...[
+              SizedBox(
+                height: MediaQuery.sizeOf(context).height * (photo ? 0.45 : 0.3),
+                child: result == null
+                    ? InteractiveViewer(maxScale: 8, child: SizedBox.expand(child: MediaPicture(state, media)))
+                    : CompareView(
+                        key: ValueKey(result['id']),
+                        before: media['path'] as String,
+                        after: result['output_path'] as String,
+                      ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (result != null)
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () => setState(() => original = true),
+                    child: const Text('Show the original only'),
+                  ),
+                  TextButton(
+                    onPressed: () => attempt(context, () async {
+                      final next = await state.continueWith(result);
+                      if (context.mounted) {
+                        await Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute<void>(builder: (_) => MediaDetails(state, next)),
+                        );
+                      }
+                      return null;
+                    }),
+                    child: const Text('Restore the result further'),
+                  ),
+                ],
+              ),
             if (missing)
               const Padding(
                 padding: EdgeInsets.only(bottom: 12),
@@ -203,28 +259,44 @@ class MediaDetails extends StatelessWidget {
                   'This file is not on this device. The project comes from another device.',
                   style: TextStyle(color: warningColor),
                 ),
+              )
+            else if (photo)
+              PhotoActions(state, media)
+            else if (media['kind'] == 'audio' || info['audio'] != null)
+              SoundPanel(state, media)
+            else
+              const Text('This video has no sound. Restoring its pictures needs the Windows app.'),
+            const SizedBox(height: 12),
+            for (final j in jobs)
+              JobTile(
+                state,
+                j,
+                key: ValueKey(j['id']),
+                onShow: () => setState(() {
+                  shown = j['id'] as int;
+                  original = false;
+                }),
               ),
+            const SizedBox(height: 8),
             if (project != null) Fact('Project', '${project['name']}'),
             if (media['width'] != null) Fact('Resolution', '${media['width']} × ${media['height']}'),
             if (info['seconds'] != null) Fact('Length', shortTime(info['seconds'] as num)),
             if (info['frame_rate'] != null) Fact('Frame rate', '${info['frame_rate']} fps'),
             if (info['codec'] != null) Fact('Video format', '${info['codec']}'),
-            if (media['kind'] != 'photo') Fact('Sound', '${info['audio'] ?? 'none'}'),
+            if (!photo) Fact('Sound', '${info['audio'] ?? 'none'}'),
             Fact('Size', fileSize(media['size_bytes'] as num)),
-            const SizedBox(height: 16),
-            const Text('Restoring on Android is not built yet.'),
             const SizedBox(height: 16),
             if (!missing)
               OutlinedButton(
                 onPressed: () => attempt(context, () => state.exportMedia(media)),
-                child: const Text('Save a copy in Downloads'),
+                child: const Text('Save a copy of the original in Downloads'),
               ),
             TextButton(
               onPressed: () async {
                 final yes = await confirm(
                   context,
                   title: 'Take this file out of the project?',
-                  text: 'The copy inside RestoreAI is deleted. Your original file is not touched.',
+                  text: 'The copy inside RestoreAI and its results are deleted. Your original file is not touched.',
                   action: 'Take out',
                 );
                 if (!yes || !context.mounted) return;
@@ -369,7 +441,7 @@ class ProjectDetails extends StatelessWidget {
         final yes = await confirm(
           context,
           title: 'Delete "${p['name']}"?',
-          text: 'The project and the copies inside RestoreAI are deleted. Your original files are not touched.',
+          text: 'The project, its results and the copies inside RestoreAI are deleted. Your original files are not touched.',
           action: 'Delete project',
         );
         if (!yes || !context.mounted) return;
@@ -507,10 +579,7 @@ class DevicesPage extends StatelessWidget {
               'Not built yet. A later version will let this device send work to your own PC over your own network.',
             ),
           ),
-          const Section(
-            title: 'Cloud',
-            child: Text('Not available. Nothing is sent to the internet; this app has no internet permission.'),
-          ),
+          const Section(title: 'Cloud', child: Text('Not available. Your files are never sent to the internet.')),
         ],
       ),
     );
@@ -532,6 +601,13 @@ class _SettingsPageState extends State<SettingsPage> {
     title: 'Settings',
     child: Column(
       children: [
+        Section(
+          title: 'AI models',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final m in widget.state.models) ModelTile(widget.state, m)],
+          ),
+        ),
         Section(
           title: 'Storage',
           child: Column(
@@ -557,13 +633,16 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const Section(
           title: 'Where work is done',
-          child: Text('Not available yet. Choosing between this device, your PC and the cloud comes with restoring.'),
+          child: Text(
+            'On this device. Work goes on when you leave the app, and pauses when the battery is low or the storage '
+            'is full. Using your PC or the cloud is not built yet.',
+          ),
         ),
         const Section(
           title: 'Privacy',
           child: Text(
-            'Your files stay on this device. The app has no account and no internet permission, '
-            'and Android does not back up its files to the cloud.',
+            'Your files stay on this device. The app has no account, and Android does not back up its files to the '
+            'cloud. The internet is used only to download an AI model when you ask for it.',
           ),
         ),
         Section(
@@ -571,7 +650,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('RestoreAI Studio for Android 0.2.0'),
+              const Text('RestoreAI Studio for Android 0.3.0'),
               TextButton(
                 onPressed: () => showLicensePage(context: context),
                 child: const Text('Licenses'),

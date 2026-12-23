@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,9 +9,12 @@ import 'package:path/path.dart' as p;
 import 'package:restoreai_android/app_state.dart';
 import 'package:restoreai_android/device.dart';
 import 'package:restoreai_android/main.dart';
+import 'package:restoreai_android/restore.dart';
 import 'package:restoreai_android/store.dart';
 import 'package:restoreai_database/restoreai_database.dart';
+import 'package:restoreai_models/restoreai_models.dart';
 import 'package:shared_core/shared_core.dart';
+import 'package:shared_ui/shared_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 final png = base64Decode(
@@ -49,15 +53,75 @@ class FakeDevice implements Device {
   @override
   Future<Json> mediaInfo(String path, String kind) async {
     if (File(path).lengthSync() < 20) throw AppException('This photo cannot be opened.', code: 'FILE_DAMAGED');
-    return {'width': 800, 'height': 600, if (kind == 'video') 'seconds': 12.5};
+    return {'width': 800, 'height': 600, if (kind != 'photo') 'seconds': 12.5, if (kind == 'audio') 'audio': 'raw'};
   }
 
   @override
   Future<String> thumbnail(String path, String to) async => throw AppException('no picture');
   @override
   Future<Json> export(String path, String name, String mime) async {
-    exported = File(path).readAsStringSync();
+    exported = utf8.decode(File(path).readAsBytesSync(), allowMalformed: true);
     return {'name': name, 'uri': 'content://x/1'};
+  }
+
+  // The queue of Android: tests send the reports themselves.
+  final reports = StreamController<Json>.broadcast(sync: true);
+  final known = <String, Json>{};
+  final specs = <String, Json>{};
+  final calls = <String>[];
+  AppException? refuse;
+
+  @override
+  Future<List<Json>> jobs() async => known.values.toList();
+  @override
+  Stream<Json> get changes => reports.stream;
+  @override
+  Future<void> startJob(String name, Json spec) async {
+    if (refuse != null) throw refuse!;
+    calls.add('start');
+    specs[name] = jsonDecode(jsonEncode(spec)) as Json;
+    known[name] = {'id': name, 'status': 'queued', 'progress': 0.0};
+  }
+
+  @override
+  Future<void> stopJob(String name, {bool keep = false}) async => calls.add(keep ? 'pause' : 'cancel');
+  @override
+  Future<void> forgetJob(String name) async {
+    calls.add('forget');
+    known.remove(name);
+  }
+
+  void report(String name, String status, double progress, [Json more = const {}]) {
+    known[name] = {'id': name, 'status': status, 'progress': progress, ...more};
+    reports.add(known[name]!);
+  }
+}
+
+class FakeSound implements Sound {
+  @override
+  Future<void> open(String path) async {}
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(Duration to) async {}
+  @override
+  Future<void> setVolume(double volume) async {}
+  @override
+  Stream<Duration> get position => const Stream.empty();
+  @override
+  Stream<void> get ended => const Stream.empty();
+  @override
+  Future<void> dispose() async {}
+}
+
+extension on WidgetTester {
+  /// The bar of waiting work never stops moving, so pumpAndSettle would not end.
+  Future<void> calm() async {
+    for (var i = 0; i < 6; i++) {
+      await pump(const Duration(milliseconds: 200));
+    }
   }
 }
 
@@ -65,7 +129,16 @@ void main() {
   late Directory root;
   late FakeDevice device;
   Future<Store> open(String folder) => Store.open(folder, migrations(), factory: databaseFactoryFfiNoIsolate);
-  AppState newState() => AppState(device, open);
+  AppState newState() =>
+      AppState(device, open, () async => androidModels(File('../../models/manifest.json').readAsStringSync()))
+        ..newSound = FakeSound.new;
+
+  /// Lets the answers to a report reach the database.
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+  File result(String name) => File('${root.path}/files/Results/$name')
+    ..createSync(recursive: true)
+    ..writeAsBytesSync(png);
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('restoreai');
@@ -209,6 +282,247 @@ void main() {
     await s.store.close();
   });
 
+  test('work is started, followed, finished and deleted', () async {
+    final s = newState();
+    await s.start();
+    await s.import('photo');
+    final photo = s.media['photo']!.single;
+    final id = await s.restore(photo, 'photo_upscale', {'scale': 2});
+    final name = device.specs.keys.single, spec = device.specs.values.single;
+    expect((spec['type'], spec['source']), ('photo_upscale', photo['path']));
+    expect((spec['model'] as Json)['asset'], 'packages/restoreai_models/bundled/realesr-general-x4v3.onnx');
+    device.report(name, 'running', 0.4, {'eta': 20});
+    await settle();
+    expect((s.jobs.single['status'], s.jobs.single['progress'], s.jobs.single['eta']), ('running', 0.4, 20));
+    final out = result('grandma_x2.png');
+    device.report(name, 'done', 1, {
+      'output_path': out.path,
+      'stats': {'seconds': 3.5},
+    });
+    await settle();
+    expect(s.jobs.single['status'], 'done');
+    expect(device.known, isEmpty); // the working files are deleted
+    // The state is in the database, not only in the memory.
+    expect((await s.store.jobs()).single['stats'], {'seconds': 3.5});
+
+    final next = await s.continueWith(s.jobs.single);
+    expect(next['path'], isNot(out.path));
+    expect(s.media['photo'], hasLength(2));
+    await s.cleanUp();
+    expect(out.existsSync(), true);
+    expect(await s.exportResult(s.jobs.single), contains('grandma_x2.png'));
+    await s.removeMedia(photo['id'] as int);
+    expect(out.existsSync(), false);
+    expect(s.jobs, isEmpty);
+    expect(File(next['path'] as String).existsSync(), true);
+    expect(id, 1);
+    await s.store.close();
+  });
+
+  test('work that went on without the app is taken over at the next start', () async {
+    var s = newState();
+    await s.start();
+    await s.import('photo');
+    final photo = s.media['photo']!.single;
+    for (var i = 0; i < 3; i++) {
+      await s.restore(photo, 'photo_upscale', {'scale': 2});
+    }
+    final names = device.specs.keys.toList();
+    await s.store.close();
+    s.dispose();
+    device.known[names[0]] = {
+      'id': names[0], 'status': 'done', 'progress': 1.0, 'output_path': result('a.png').path, //
+    };
+    device.known[names[1]] = {'id': names[1], 'status': 'interrupted', 'progress': 0.5, 'note': 'battery'};
+    device.known.remove(names[2]);
+    device.known['job-77-1'] = {'id': 'job-77-1', 'status': 'interrupted', 'progress': 0.1};
+    s = newState();
+    await s.start();
+    expect(s.jobs.map((j) => j['status']), ['interrupted', 'interrupted', 'done']);
+    expect(s.jobs[1]['note'], 'battery');
+    expect(device.known.keys, [names[1]]);
+
+    await s.resumeJob(s.jobs[1]);
+    expect(s.jobs[1]['status'], 'queued');
+    expect(device.specs.keys, names); // the same name, so the working files are used again
+    await s.pauseJob(s.jobs[1]);
+    expect(device.calls.last, 'pause');
+    device.report(names[1], 'interrupted', 0.6);
+    await settle();
+    await s.cancelJob(s.jobs[1]);
+    expect(s.jobs[1]['status'], 'cancelled');
+
+    // Refused work is not shown as running.
+    device.refuse = AppException('no', code: 'DEVICE_ERROR');
+    await expectLater(s.restore(photo, 'photo_upscale', {'scale': 1}), throwsA(isA<AppException>()));
+    expect(s.jobs.first['status'], 'failed');
+    await s.store.close();
+  });
+
+  test('a model is needed, downloaded from the address in the list, and deleted', () async {
+    final s = newState();
+    await s.start();
+    await s.import('photo');
+    final m = s.modelFor('photo_repair');
+    expect(m['ready'], false);
+    await expectLater(
+      s.restore(s.media['photo']!.single, 'photo_repair', {'strokes': <Json>[]}),
+      throwsA(isA<AppException>().having((e) => e.code, 'code', 'MODEL_NOT_INSTALLED')),
+    );
+    expect(device.calls, isNot(contains('start')));
+    await s.downloadModel(m);
+    final spec = device.specs['model-lama-opencv']!['params'] as Json;
+    expect(spec['url'], startsWith('https://huggingface.co/'));
+    expect((spec['sha256'] as String).length, 64);
+    device.report('model-lama-opencv', 'running', 0.3);
+    await settle();
+    expect((m['job'] as Json)['progress'], 0.3);
+    device.report('model-lama-opencv', 'failed', 0.3, {'error': 'No internet'});
+    await settle();
+    expect((m['job'], m['error']), (null, 'No internet'));
+    File('${root.path}/files/Models/lama-opencv.onnx').createSync(recursive: true);
+    device.report('model-lama-opencv', 'done', 1);
+    await settle();
+    expect(m['ready'], true);
+    await s.deleteModel(m);
+    expect(m['ready'], false);
+    // 8 GB is enough; a small phone gets a warning before the download.
+    expect(s.warning(m), null);
+    s.capabilities = {'ram_bytes': 2e9};
+    expect(s.warning(m), contains('may not work'));
+    await s.store.close();
+  });
+
+  testWidgets('a photo is enlarged and repaired from the screen', (tester) async {
+    tester.view.physicalSize = const Size(400, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = newState();
+    await tester.runAsync(() async {
+      await s.start();
+      await s.import('photo');
+      File('${root.path}/files/Models/lama-opencv.onnx').createSync(recursive: true);
+      device.report('model-lama-opencv', 'done', 1);
+      await settle();
+    });
+    Future<void> settled() async {
+      await tester.runAsync(settle);
+      await tester.calm();
+    }
+
+    await tester.pumpWidget(RestoreApp(s));
+    await tester.tap(find.text('Photo'));
+    await tester.calm();
+    await tester.tap(find.text('grandma.png'));
+    await tester.calm();
+
+    await tester.tap(find.text('Enlarge or clean'));
+    await tester.calm();
+    await tester.tap(find.text('Four times as large'));
+    await tester.pump();
+    await tester.tap(find.text('Start'));
+    await settled();
+    expect(device.specs.values.last['params'], {'scale': 4});
+    expect(find.text('Upscale 4x'), findsOneWidget);
+    await tester.runAsync(() async {
+      device.report(device.specs.keys.last, 'done', 1, {'output_path': result('big.png').path});
+      await settle();
+    });
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(CompareView), findsOneWidget);
+    expect(find.text('Save in Downloads'), findsOneWidget);
+
+    await tester.tap(find.text('Repair damage'));
+    await tester.calm();
+    final at = tester.getCenter(find.byType(MaskPainter));
+    // Two fingers zoom and must not leave a mark.
+    final one = await tester.startGesture(at), two = await tester.startGesture(at + const Offset(40, 0));
+    await two.moveBy(const Offset(60, 0));
+    await one.up();
+    await two.up();
+    await tester.pump();
+    final painter = tester.widget<MaskPainter>(find.byType(MaskPainter));
+    expect(painter.strokes, isEmpty);
+    await tester.dragFrom(at, const Offset(50, 0));
+    await tester.pump();
+    expect(painter.strokes, hasLength(1));
+    // Zoomed 2.5 times: 50 pixels on the screen are 40 in this photo of 800 on 400.
+    expect(painter.strokes.single.points.last.dx - painter.strokes.single.points.first.dx, closeTo(40, 12));
+    await tester.tap(find.text('Repair the marked places'));
+    await settled();
+    final spec = device.specs.values.last;
+    expect((spec['model'] as Json)['path'], endsWith('Models/lama-opencv.onnx'));
+    expect(((spec['params'] as Json)['strokes'] as List).single['erase'], false);
+
+    // Color needs a download, and asks first.
+    await tester.ensureVisible(find.text('Add color'));
+    await tester.tap(find.text('Add color'));
+    await tester.calm();
+    expect(find.textContaining('135 MB from huggingface.co'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await tester.calm();
+    expect(device.specs.keys, isNot(contains('model-ddcolor-tiny-fp16')));
+    await tester.runAsync(s.store.close);
+  });
+
+  testWidgets('a recording is previewed and restored from the screen', (tester) async {
+    tester.view.physicalSize = const Size(400, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = newState();
+    await tester.runAsync(() async {
+      await s.start();
+      await s.import('audio');
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(listenable: s, builder: (_, _) => SoundPanel(s, s.media['audio']!.single)),
+          ),
+        ),
+      ),
+    );
+    await tester.calm();
+    await tester.tap(find.text('Music'));
+    await tester.tap(find.text('Remove mains hum if there is any'));
+    await tester.pump();
+    Future<void> press(String text) async {
+      await tester.tap(find.text(text));
+      await tester.runAsync(settle);
+      await tester.pump();
+    }
+
+    await press('Preview 15 seconds');
+    var spec = device.specs.values.last;
+    expect(spec['model'], null); // no AI for music
+    expect(((spec['params'] as Json)['sound'] as Json)['hum'], -1);
+    await tester.runAsync(() async {
+      device.report(device.specs.keys.last, 'done', 1, {
+        'output_path': result('p.wav').path,
+        'stats': {
+          'before': result('o.wav').path,
+          'length': 12.5,
+          'peaks': [0.1, 0.5],
+          'peaks_after': [0.1, 0.4],
+        },
+      });
+      await settle();
+    });
+    await tester.calm();
+    final compare = tester.widget<SoundCompare>(find.byType(SoundCompare));
+    expect([compare.before, compare.after], [endsWith('o.wav'), endsWith('p.wav')]);
+    await press('Speech');
+    await press('Restore recording');
+    spec = device.specs.values.last;
+    expect((spec['type'], (spec['model'] as Json)['ram_mb']), ('audio_restore', 250));
+    // A new preview replaces the old one and its files.
+    await press('Preview 15 seconds');
+    expect(File('${root.path}/files/Results/p.wav').existsSync(), false);
+    expect(s.jobs.where((j) => j['type'] == 'audio_preview'), hasLength(1));
+    await tester.runAsync(s.store.close);
+  });
+
   for (final (name, size) in [('phone', const Size(360, 720)), ('tablet', const Size(1100, 800))]) {
     testWidgets('every page opens on a $name', (tester) async {
       tester.view.physicalSize = size;
@@ -245,7 +559,7 @@ void main() {
       await tester.tap(find.text('grandma.png'));
       await tester.pumpAndSettle();
       expect(find.text('800 × 600'), findsOneWidget);
-      expect(find.text('Restoring on Android is not built yet.'), findsOneWidget);
+      expect(find.textContaining('This video has no sound.'), findsOneWidget);
       await tester.runAsync(s.store.close);
     });
   }

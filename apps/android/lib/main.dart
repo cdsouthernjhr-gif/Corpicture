@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:restoreai_database/restoreai_database.dart';
+import 'package:restoreai_models/restoreai_models.dart';
 import 'package:shared_ui/shared_ui.dart';
 
 import 'app_state.dart';
@@ -12,7 +13,8 @@ void main() {
   runApp(RestoreApp(newAppState()..start()));
 }
 
-AppState newAppState() => AppState(Device(), (folder) async => Store.open(folder, await loadMigrations()));
+AppState newAppState() =>
+    AppState(Device(), (folder) async => Store.open(folder, await loadMigrations()), loadAndroidModels);
 
 class RestoreApp extends StatelessWidget {
   const RestoreApp(this.state, {super.key});

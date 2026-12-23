@@ -1,9 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- No INTERNET permission: this version cannot send anything. No storage permission: the system picker gives
+    <!-- INTERNET is only for downloading AI models the user asks for; nothing is sent. No storage permission: the system picker gives
          access to the chosen files only. Backup is off, so photos are never copied to a cloud account. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:label="RestoreAI Studio"
         android:allowBackup="false"
+        android:largeHeap="true"
+        android:usesCleartextTraffic="false"
         android:dataExtractionRules="@xml/no_backup"
         android:fullBackupContent="false"
         android:name="${applicationName}"
@@ -26,6 +34,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service
+            android:name=".WorkService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

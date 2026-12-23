@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart' as ap;
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_ui/shared_ui.dart';
+
+import 'theme.dart';
+import 'widgets.dart';
 
 /// Plays one file. Tests use their own.
 abstract class Sound {
@@ -199,18 +201,27 @@ class _SoundCompareState extends State<SoundCompare> {
       if (error != null)
         SelectableText(error!, style: const TextStyle(color: warningColor))
       else
-        Row(
+        // On a phone the choice goes below the button.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 8,
           children: [
-            IconButton.filled(
-              tooltip: playing ? 'Pause' : 'Play',
-              onPressed: ready ? () => attempt(context, _toggle) : null,
-              icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton.filled(
+                  tooltip: playing ? 'Pause' : 'Play',
+                  onPressed: ready ? () => attempt(context, _toggle) : null,
+                  icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                ),
+                const SizedBox(width: 12),
+                Text('${clock(widget.start + at)} / ${clock(widget.start + widget.seconds)}'),
+              ],
             ),
-            const SizedBox(width: 12),
-            Text('${clock(widget.start + at)} / ${clock(widget.start + widget.seconds)}'),
-            const Spacer(),
             if (widget.after != null)
               SegmentedButton<int>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(value: 0, label: Text('Original')),
                   ButtonSegment(value: 1, label: Text('Restored')),

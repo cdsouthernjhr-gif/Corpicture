@@ -151,9 +151,17 @@ class Store {
 
   Future<List<String>> _remove(String table, int id, String mediaKey) => db.transaction((t) async {
     final media = await t.query('media_files', where: '$mediaKey = ?', whereArgs: [id]);
+    // The results go together with the photo or recording they were made from.
+    final jobKey = table == 'projects' ? 'project_id' : 'media_id';
+    final results = (await t.query(
+      'restoration_jobs',
+      where: '$jobKey = ?',
+      whereArgs: [id],
+    )).expand(jobFiles).toList();
+    await t.delete('restoration_jobs', where: '$jobKey = ?', whereArgs: [id]);
     await t.delete(table, where: 'id = ?', whereArgs: [id]);
     if (table == 'media_files' && media.isNotEmpty) await _touch(t, media.first['project_id'] as int);
-    final free = <String>[];
+    final free = results;
     for (final m in media) {
       final used = await t.query('media_files', where: 'path = ?', whereArgs: [m['path']], limit: 1);
       if (used.isEmpty) free.add(m['path'] as String);
@@ -175,6 +183,47 @@ class Store {
     await _touch(t, project);
     return id;
   });
+
+  static Json job(Map<String, Object?> r) => {
+    ...r,
+    'params': jsonDecode(r['params'] as String),
+    'stats': r['stats'] == null ? null : jsonDecode(r['stats'] as String),
+  };
+
+  /// The files a job has made.
+  static Iterable<String> jobFiles(Map<String, Object?> r) {
+    final stats = r['stats'];
+    final before = ((stats is String ? jsonDecode(stats) : stats) as Map?)?['before'];
+    return [?r['output_path'] as String?, ?before as String?];
+  }
+
+  /// All jobs, newest first.
+  Future<List<Json>> jobs() async => (await db.query('restoration_jobs', orderBy: 'id DESC')).map(job).toList();
+
+  Future<int> addJob(Json media, String type, Json params) => db.transaction((t) async {
+    final id = await t.insert('restoration_jobs', {
+      'project_id': media['project_id'],
+      'media_id': media['id'],
+      'type': type,
+      'status': 'queued',
+      'location': ProcessingLocation.localAndroid.id,
+      'params': jsonEncode(params),
+      'source_path': media['path'],
+      'provider': 'CPU',
+      'created_at': now(),
+    });
+    await _touch(t, media['project_id'] as int);
+    return id;
+  });
+
+  Future<void> updateJob(int id, Json values) => db.update(
+    'restoration_jobs',
+    {...values, if (values.containsKey('stats')) 'stats': values['stats'] == null ? null : jsonEncode(values['stats'])},
+    where: 'id = ?',
+    whereArgs: [id],
+  );
+
+  Future<void> deleteJob(int id) => db.delete('restoration_jobs', where: 'id = ?', whereArgs: [id]);
 
   Future<String> exportProject(int id, String writtenBy) async {
     final p = await project(id);

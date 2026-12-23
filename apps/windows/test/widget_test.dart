@@ -8,8 +8,6 @@ import 'package:restoreai_studio/app_state.dart';
 import 'package:restoreai_studio/backend.dart';
 import 'package:restoreai_studio/pages/editor_page.dart';
 import 'package:restoreai_studio/main.dart';
-import 'package:restoreai_studio/mask_painter.dart';
-import 'package:restoreai_studio/sound_player.dart';
 
 Json job(int id, String status, {double progress = 0}) => {
   'id': id,

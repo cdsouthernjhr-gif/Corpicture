@@ -1,7 +1,7 @@
 name: restoreai_android
 description: RestoreAI Studio for Android
 publish_to: none
-version: 0.2.0+2
+version: 0.3.0+3
 environment:
   sdk: ^3.14.4
 dependencies:
@@ -16,6 +16,8 @@ dependencies:
     path: ../../packages/shared_ui
   restoreai_database:
     path: ../../database
+  restoreai_models:
+    path: ../../models
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -23,5 +25,8 @@ dev_dependencies:
   sqflite_common_ffi: ^2.4.8
   integration_test:
     sdk: flutter
+# The newer version builds native code that is not needed here.
+dependency_overrides:
+  path_provider_android: ">=2.2.0 <2.3.0"
 flutter:
   uses-material-design: true

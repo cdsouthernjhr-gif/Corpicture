@@ -2,7 +2,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
-import '../sound_player.dart';
 import '../widgets.dart';
 
 const _sounds = XTypeGroup(
