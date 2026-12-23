@@ -10,7 +10,7 @@ from ..core.paths import MODELS
 
 MODEL = MODELS / "bundled" / "scratch-finder-1.onnx"
 SIDE = 1024  # longest side the network sees; the photos it learned from had this scale
-LARGEST = 2.5  # small photos are enlarged at most this much
+LARGEST = 1.0  # enlarging a small photo makes its cracks too wide and soft for the network
 STEP = 16  # the network halves the picture four times
 
 

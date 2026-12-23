@@ -50,7 +50,7 @@ class Whole(nn.Module):
         self.net = net
 
     def forward(self, image):
-        return torch.sigmoid(self.net((image - 0.5) * 4))
+        return torch.sigmoid(self.net(image))
 
 
 class Pieces(torch.utils.data.IterableDataset):

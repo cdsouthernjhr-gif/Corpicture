@@ -326,6 +326,16 @@ def test_scratches_are_suggested():
     assert found.mean() < 0.03
 
 
+def test_bent_and_branching_cracks_are_suggested():
+    from skimage import data
+    from tests.cracks import crack, score
+    photo = data.astronaut()
+    assert (repair.find_damage(photo) > 0).mean() < 0.03  # lips, eyes, hair and edges are not damage
+    broken, truth = crack(photo, 2)
+    part, right = score(repair.find_damage(broken) > 0, truth)
+    assert part > 0.7 and right > 0.6
+
+
 def test_damage_endpoint_and_parameter_checks(api, tmp_path):
     _, media = add_photo(api, photo(tmp_path / "a.png"))
     assert api.post(f"/media/{media['id']}/damage", json={"sensitivity": 0.5}).json()["png"]

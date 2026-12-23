@@ -27,6 +27,7 @@ from PIL import Image
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parent)]
 from ai_engine.image import repair  # noqa: E402
 from ai_engine.video import media as video  # noqa: E402
+from tests.cracks import crack, score  # noqa: E402
 from tests.test_backend import client, wait, wait_download  # noqa: E402
 
 OLD, FILM = "microsoft/Bringing-Old-Photos-Back-to-Life/master/test_images/", "pytorch/vision/main/test/assets/videos/"
@@ -205,6 +206,17 @@ class Run:
 
 def photos(t):
     src = t.samples
+    # Cracks drawn on photos without damage, so the truth is known.
+    results = []
+    for seed, name in enumerate(("river.jpg", "faces.png")):
+        broken, truth = crack(rgb(src / name), seed)
+        found = repair.find_damage(broken) > 0
+        shown = broken.copy()
+        shown[found] = (255, 30, 30)
+        t.pair(f"cracks_{seed}", broken, shown)
+        results.append(score(found, truth))
+    part, right = np.mean(results, 0)
+    t.note("Photo", "Cracks found by itself", part > 0.7 and right > 0.6, f"{part:.0%} of the drawn cracks found; {right:.0%} of the marks are right")
     if t.has("lama-opencv"):
         for name in ("scratch_a", "scratch_b", "scratch_d"):
             a = rgb(src / f"{name}.png")
