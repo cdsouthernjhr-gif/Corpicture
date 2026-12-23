@@ -17,7 +17,7 @@ Aplikasi Windows dan Android untuk memulihkan foto, video dan rakaman suara lama
 | Audio: bunyi latar, dengung, desis, klik, kelantangan | Berfungsi | Berfungsi, kecuali klik |
 | Hantar kerja dari telefon ke PC (Device Bridge) | Berfungsi; belum diuji pada Wi-Fi rumah sebenar | Berfungsi; belum diuji pada telefon sebenar |
 | Cadangan tempat pemprosesan (Smart Router) | – (PC memproses kerjanya sendiri) | Berfungsi |
-| Cloud pilihan | Phase 9 | Phase 9 |
+| Cloud pilihan, pada pelayan anda sendiri | Diuji pada pelayan tempatan | Diuji pada pelayan tempatan |
 
 Warna dan butiran yang ditambah AI ialah anggaran, bukan rekod sebenar.
 
@@ -28,6 +28,7 @@ Warna dan butiran yang ditambah AI ialah anggaran, bukan rekod sebenar.
 - [Penyelesaian masalah](docs/troubleshooting/README.md)
 - [Pelan dan status](docs/architecture/ROADMAP.md)
 - [Seni bina](docs/architecture/ARCHITECTURE.md), [audit V3](docs/architecture/AUDIT_V3.md), [kebolehlaksanaan](docs/architecture/FEASIBILITY.md)
+- [Cloud: pelayan anda sendiri](docs/cloud/README.md)
 - [API tempatan](docs/api/README.md)
 - [Perubahan](CHANGELOG.md), [lesen](LICENSES.md)
 - [Nota phase lama](docs/history)

@@ -96,6 +96,10 @@ class FakeDevice implements Device {
   List<Json> paired = [];
   AppException? pcProblem;
   String? link = 'restoreai://pair?x';
+  bool cloud = false; // the paired place is a cloud server
+
+  @override
+  Future<void> deleteCloud(String id) async => calls.add('delete $id');
 
   @override
   Future<String?> scan() async => link;
@@ -108,14 +112,14 @@ class FakeDevice implements Device {
   @override
   Future<Json> pairBegin({String? link, String? host, int? port}) async {
     calls.add('begin ${link ?? '$host:$port'}');
-    return {'id': 'aa', 'name': 'STUDIO-PC'};
+    return {'id': 'aa', 'name': 'STUDIO-PC', 'cloud': cloud};
   }
 
   @override
   Future<void> pairFinish(String? code) async {
     calls.add('finish $code');
     paired = [
-      {'id': 'aa', 'name': 'STUDIO-PC', 'host': '192.168.1.20', 'port': 47653},
+      {'id': 'aa', 'name': 'STUDIO-PC', 'host': '192.168.1.20', 'port': 47653, 'cloud': cloud},
     ];
   }
 
@@ -125,6 +129,12 @@ class FakeDevice implements Device {
       : {
           'name': 'STUDIO-PC',
           'free_bytes': 5e10,
+          'cloud': cloud
+              ? {
+                  'used_seconds': 0, 'left_seconds': 3600, 'minutes_per_month': 60, 'jobs': 0, 'price_per_hour': 0.5, //
+                  'currency': 'USD', 'keep_hours': 24,
+                }
+              : null,
           'functions': {
             'photo_face': {
               'ready': false,
@@ -750,6 +760,85 @@ void main() {
     await tester.runAsync(settle);
     await tester.calm();
     expect((device.specs.values.single['type'], device.specs.values.single['pc']), ('pc_job', 'aa'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(s.store.close);
+  });
+
+  testWidgets('a file goes to the cloud only after the user agreed, each time', (tester) async {
+    tester.view.physicalSize = const Size(400, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    device.cloud = true;
+    final s = newState();
+    await tester.runAsync(() async {
+      await s.start();
+      await s.import('photo');
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(listenable: s, builder: (_, _) => DevicesPage(s)),
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Connect a server'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.textContaining('never sent to the internet'), findsOneWidget);
+    await tester.tap(find.text('Connect a server'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'studio.example.com:4000');
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not a PC in your home'), findsOneWidget);
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'abcd2345');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(device.calls, containsAllInOrder(['begin studio.example.com:4000', 'finish abcd2345']));
+    expect(find.text('60 minutes a month'), findsOneWidget);
+
+    final photo = s.media['photo']!.single;
+    await tester.runAsync(
+      () => expectLater(s.restore(photo, 'photo_face', {}, pc: 'aa'), throwsA(isA<AppException>())),
+    );
+    device.answer = {'cost': 0.004, 'currency': 'USD', 'seconds': 30, 'basis': 'history'};
+    await tester.pumpWidget(MaterialApp(home: MediaDetails(s, photo)));
+    await tester.pump();
+    await tester.tap(find.text('Restore faces'));
+    await tester.calm();
+    Future<void> start() async {
+      await tester.tap(find.text('Start'));
+      await tester.runAsync(settle);
+      await tester.calm();
+      expect(find.text('Recommended: STUDIO-PC'), findsOneWidget);
+      expect(find.text('None of your own devices can do this now.'), findsOneWidget);
+      await tester.tap(find.text('Use recommended'));
+      await tester.calm();
+      expect(find.text('Less than 0.01 USD'), findsOneWidget);
+    }
+
+    await start();
+    await tester.tap(find.text('Do not send'));
+    await tester.calm();
+    expect(device.specs, isEmpty);
+    await start();
+    await tester.tap(find.text('Send and process'));
+    await tester.runAsync(settle);
+    await tester.calm();
+    final job = s.jobs.first;
+    expect((device.specs.values.single['consent'] != null, job['location']), (true, 'CLOUD'));
+    await tester.runAsync(() async {
+      // A pause needs no new consent, a failure does.
+      device.report(device.specs.keys.single, 'interrupted', 0.5);
+      await settle();
+      await s.resumeJob(s.jobs.first);
+      device.report(device.specs.keys.single, 'failed', 0.5, {'error': 'x', 'error_code': 'PROCESSING_FAILED'});
+      await settle();
+      await expectLater(s.resumeJob(s.jobs.first), throwsA(isA<AppException>()));
+      expect(await s.deleteCloudData(), contains('deleted'));
+      expect(await s.removePc(s.cloud!), null);
+    });
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(s.store.close);

@@ -69,7 +69,10 @@ class WorkPlace {
   WorkPlace(this.location, this.name, {this.pc});
   final ProcessingLocation location;
   final String name;
-  final String? pc; // the id of the paired PC
+  final String? pc; // the id of the paired PC or cloud server
+
+  /// The file has to be sent there first.
+  bool get sent => pc != null || location == ProcessingLocation.cloud;
 
   /// Why the work is not possible there now. Null when it is.
   String? blocked;
@@ -81,7 +84,17 @@ class WorkPlace {
   /// Null without a measurement. [measured]: `history` for earlier work, `test` for a short speed test.
   double? seconds;
   String? measured;
-  num? ram, storage; // bytes; the storage is on the phone, for a while
+  num? ram, storage; // bytes; the storage is on this device, for a while
+
+  /// What the cloud may cost, from the price the owner of the server has set. Null when it is not known.
+  num? cost;
+  String currency = '';
+  String get price => switch (cost) {
+    null => 'Not known. The owner of the server pays for it.',
+    0 => 'Nothing',
+    final c when c < 0.01 => 'Less than 0.01 $currency'.trim(),
+    final c => 'About ${c.toStringAsFixed(2)} $currency'.trim(),
+  };
 
   bool get possible => blocked == null;
   void against(int points, String why) {
@@ -197,9 +210,44 @@ WorkPlace judgePc(PlannedWork w, Json pc, Json answer) {
   return p;
 }
 
-/// Always listed, so that the user sees it is not used. The router never recommends it.
+/// For the Windows app: the PC itself. [answer]: what its own engine said about this work.
+WorkPlace judgeThisPc(PlannedWork w, Json answer) {
+  final p = judgePc(w, const {'id': '', 'name': ''}, answer);
+  final here = WorkPlace(ProcessingLocation.localWindows, 'This PC')
+    ..seconds = p.seconds
+    ..measured = p.measured
+    ..ram = p.ram
+    ..blocked = p.blocked;
+  if (!here.possible) return here;
+  here.good.addAll(['The file stays on this PC.', 'It works without internet.']);
+  final waiting = answer['waiting'] as int? ?? 0;
+  if (waiting > 0) here.against(min(30, waiting * 10), 'Other work on this PC comes first ($waiting).');
+  if ((answer['cpu_percent'] as num? ?? 0) > 85) here.against(10, 'This PC is busy with other programs.');
+  return here;
+}
+
+/// [cloud]: `id` and `name` of the connected server. [answer]: what it said about this work, or `error`.
+WorkPlace judgeCloud(PlannedWork w, Json cloud, Json answer) {
+  final asPc = judgePc(w, {'id': '', ...cloud}, answer);
+  final p = WorkPlace(ProcessingLocation.cloud, '${cloud['name']}', pc: cloud['id'] as String?)
+    ..seconds = asPc.seconds
+    ..measured = asPc.measured
+    ..storage = asPc.storage
+    ..cost = answer['cost'] as num?
+    ..currency = answer['currency'] as String? ?? ''
+    ..blocked = w.params['into_video'] == true
+        ? 'The cloud restores the pictures and the sound of a video together.'
+        : asPc.blocked;
+  if (!p.possible) return p;
+  p.against(30, 'The file leaves your network and goes over the internet (${fileSize(w.bytes)}).');
+  final waiting = answer['waiting'] as int? ?? 0;
+  if (waiting > 0) p.against(min(30, waiting * 10), 'Other work in the cloud comes first ($waiting).');
+  return p;
+}
+
+/// Listed without a connection too, so that the user sees that nothing goes there.
 WorkPlace noCloud() =>
-    WorkPlace(ProcessingLocation.cloud, 'Cloud')..blocked = 'Not available. Your files are never sent to the internet.';
+    WorkPlace(ProcessingLocation.cloud, 'Cloud')..blocked = 'Not connected. Your files are never sent to the internet.';
 
 Recommendation recommend(List<WorkPlace> places) {
   final possible = places.where((p) => p.possible && p.location != ProcessingLocation.cloud).toList();
@@ -217,7 +265,19 @@ Recommendation recommend(List<WorkPlace> places) {
       faster ??= 'It is faster: about ${longTime(least)} instead of ${longTime(p.seconds!)}.';
     }
   }
-  if (possible.isEmpty) return Recommendation(null, const [], places);
+  final cloud = places.where((p) => p.possible && p.location == ProcessingLocation.cloud).firstOrNull;
+  if (possible.isEmpty) {
+    if (cloud == null) return Recommendation(null, const [], places);
+    // The cloud costs privacy and maybe money, so it is only the answer when no device of the user can do the work.
+    return Recommendation(cloud, [
+      'None of your own devices can do this now.',
+      for (final p in places.where((p) => p != cloud)) '${p.name}: ${p.blocked}',
+    ], places.where((p) => p != cloud).toList());
+  }
+  final least = timed.isEmpty ? null : timed.map((p) => p.seconds!).reduce(min);
+  if (cloud?.seconds case final there? when least != null && least - there >= 30 && least / max(1, there) >= 1.2) {
+    cloud!.good.add('It could be faster: about ${longTime(there)} plus sending, instead of ${longTime(least)}.');
+  }
   // The first of equals wins, and the phone is first: nothing has to be sent.
   final best = possible.reduce((a, b) => b.score > a.score ? b : a);
   final others = places.where((p) => p != best).toList();

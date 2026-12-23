@@ -71,6 +71,9 @@ class Device {
   /// Seconds this phone needs for a million pixels, measured with the bundled photo model.
   Future<double> speedTest(String asset) => _call('speedTest', {'asset': asset});
 
+  /// Deletes everything of this phone on a cloud server. The connection stays.
+  Future<void> deleteCloud(String id) => _call('cloudDelete', {'id': id});
+
   /// True when the PC knows it too; false when it could not be reached.
   Future<bool> removePc(String id) => _call('pcRemove', {'id': id});
 

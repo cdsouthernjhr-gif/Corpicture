@@ -103,7 +103,11 @@ class MainActivity : FlutterActivity() {
             }
             "startJob" -> run(result) {
                 Jobs.open(applicationContext)
-                val job = Jobs.add(call.argument("id")!!, JSONObject(call.argument<String>("spec")!!))
+                val spec = JSONObject(call.argument<String>("spec")!!)
+                if (spec.has("pc") && Pcs.isCloud(applicationContext, spec.getString("pc")) && spec.optString("consent").isEmpty()) {
+                    throw AppError("CONSENT_MISSING", "Agree to send this file to the cloud first.")
+                }
+                val job = Jobs.add(call.argument("id")!!, spec)
                 try {
                     work()
                 } catch (e: Exception) {
@@ -137,6 +141,7 @@ class MainActivity : FlutterActivity() {
                 val model = assets.open("flutter_assets/${call.argument<String>("asset")}").use { it.readBytes() }
                 OnnxModel.open(model, Rules.threads(Runtime.getRuntime().availableProcessors()), false).use(Upscale::speed)
             }
+            "cloudDelete" -> run(result, network) { Pcs.ask(applicationContext, call.argument("id")!!, PcLink::deleteAll) }
             "pcRemove" -> run(result, network) {
                 val id: String = call.argument("id")!!
                 try {
@@ -165,7 +170,7 @@ class MainActivity : FlutterActivity() {
                 .putExtra(Intents.Scan.FORMATS, "QR_CODE")
                 .putExtra(Intents.Scan.BEEP_ENABLED, false)
                 .putExtra(Intents.Scan.ORIENTATION_LOCKED, false)
-                .putExtra(Intents.Scan.PROMPT_MESSAGE, "Point the camera at the QR code on the PC"),
+                .putExtra(Intents.Scan.PROMPT_MESSAGE, "Point the camera at the QR code"),
             SCAN,
         )
     }
@@ -186,7 +191,7 @@ class MainActivity : FlutterActivity() {
                 continue
             }
             pairing = p
-            return mapOf("id" to p.id, "name" to p.name, "host" to place.host)
+            return mapOf("id" to p.id, "name" to p.name, "host" to place.host, "cloud" to p.cloud)
         }
         throw problem!!
     }
@@ -195,7 +200,7 @@ class MainActivity : FlutterActivity() {
         val p = pairing ?: throw AppError("PAIRING_FAILED", "Start pairing again.")
         pairing = null
         val token = p.finish(code ?: typed ?: "")
-        Pcs.add(applicationContext, p.id, p.name, p.fingerprint, p.place, token)
+        Pcs.add(applicationContext, p.id, p.name, p.fingerprint, p.place, token, p.cloud)
     }
 
     /** The work goes on when the app is left. The notification that shows it needs a permission since Android 13. */

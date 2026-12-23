@@ -34,6 +34,29 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # The large models need the whole machine, so they run one at a time.
           .venv\Scripts\python -m pytest -v tests -k "test_real_" --durations=5 -o faulthandler_timeout=100
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -q -r windows_engine/requirements.txt pytest pytest-xdist httpx
+      - run: python -m pytest -v tests/test_cloud.py tests/test_bridge.py -n 4 --dist worksteal -o faulthandler_timeout=100
+      - run: docker build -q -f cloud/job_service/Dockerfile -t restoreai-cloud .
+      - name: Send a photo through the server in its container
+        run: |
+          docker run -d --name cloud -p 47653:47653 -v cloud-data:/data --memory 6g restoreai-cloud
+          for i in $(seq 40); do docker logs cloud | grep -q ready && break; sleep 1; done
+          docker logs cloud
+          PYTHONPATH=. python tests/cloud_container.py cloud 47653
+          docker restart cloud  # the data survives
+          for i in $(seq 40); do docker exec cloud python -m cloud.job_service status && break; sleep 1; done
+          docker logs cloud 2>&1 | tail -20
   app:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -105,6 +128,7 @@ jobs:
           cores: 4
           profile: pixel_6
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           script: PYTHON="$PWD/.venv/bin/python" bash tests/bridge_pc.sh bash tests/android_smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()

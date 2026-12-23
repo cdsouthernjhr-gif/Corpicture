@@ -161,6 +161,34 @@ class BridgeTest {
     }
 
     @Test
+    fun `a photo goes to a real cloud server, which keeps nothing`() {
+        val (port, door) = System.getenv("RESTOREAI_CLOUD").split(' ').map(String::toInt)
+        fun server(command: String) = URI("http://127.0.0.1:$door/$command").toURL().readText()
+        val place = Place("127.0.0.1", port)
+        val code = server("pair").substringAfter("Code:").trim().take(8)
+        val p = Pairing(PcLink(place, null), phone, "Phone")
+        p.begin()
+        assertTrue(p.cloud)
+        val cloud = PcLink(place, p.fingerprint, p.finish(code))
+        assertEquals("USD", cloud.about().getJSONObject("cloud").getString("currency"))
+        val file = photo(300)
+        val job = RemoteJob(
+            cloud, "job-${newId()}", file, file.name, JSONObject("""{"kind":"photo","type":"photo_edit","params":{"rotate":90}}"""),
+            folder, Free, { told += it ?: "" }, { null }, there = "cloud",
+        )
+        val result = job.run()
+        assertEquals(300, ImageIO.read(result.file).width)
+        assertTrue(result.cost!! > 0 && result.currency == "USD", "${result.cost}")
+        assertTrue("Sending to the cloud" in told && told.none { "PC" in it }, told.toString())
+        job.saved()
+        cloud.deleteAll()
+        assertFailsWith<JobError> { job.saved() } // the server does not know the job any more
+        cloud.leave()
+        assertEquals("NOT_PAIRED", assertFailsWith<JobError> { cloud.about() }.code)
+        assertTrue("No device" in server("devices"))
+    }
+
+    @Test
     fun `the PC judges work before it is sent`() {
         val pc = pair()
         fun ask(type: String, side: Int) = pc.plan(
@@ -220,7 +248,7 @@ class BridgeTest {
 
     @Test
     fun `other QR codes are refused`() {
-        for (bad in listOf("https://example.com", "restoreai://pair?a=1.2.3.4", "restoreai://pair?a=evil.com&p=1&f=${"a".repeat(64)}&c=AAAAAAAA")) {
+        for (bad in listOf("https://example.com", "restoreai://pair?a=1.2.3.4", "restoreai://pair?a=evil.com/x&p=1&f=${"a".repeat(64)}&c=AAAAAAAA")) {
             assertFailsWith<JobError> { PairLink.parse(bad) }
         }
     }

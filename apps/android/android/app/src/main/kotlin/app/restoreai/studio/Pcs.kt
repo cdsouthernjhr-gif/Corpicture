@@ -22,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** The PCs this phone is paired with. The tokens are encrypted with a key that never leaves the Android Keystore. */
 object Pcs {
-    class Pc(val id: String, val name: String, val link: PcLink)
+    class Pc(val id: String, val name: String, val cloud: Boolean, val link: PcLink)
 
     private const val KEY = "restoreai-bridge"
 
@@ -59,15 +59,15 @@ object Pcs {
     @Synchronized
     fun list(context: Context) = prefs(context).all.keys.filter { it.startsWith("pc-") }.map {
         val o = entry(context, it.removePrefix("pc-"))!!
-        mapOf("id" to o.getString("id"), "name" to o.getString("name"), "host" to o.getString("host"), "port" to o.getInt("port"), "paired_at" to o.getLong("paired_at"))
+        mapOf("id" to o.getString("id"), "name" to o.getString("name"), "host" to o.getString("host"), "port" to o.getInt("port"), "paired_at" to o.getLong("paired_at"), "cloud" to o.optBoolean("cloud"))
     }.sortedBy { it["name"].toString().lowercase() }
 
     @Synchronized
-    fun add(context: Context, id: String, name: String, fingerprint: String, place: Place, token: String) {
+    fun add(context: Context, id: String, name: String, fingerprint: String, place: Place, token: String, cloud: Boolean) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val sealed = cipher.doFinal(token.encodeToByteArray())
         val o = JSONObject().put("id", id).put("name", name).put("fingerprint", fingerprint)
-            .put("host", place.host).put("port", place.port).put("paired_at", System.currentTimeMillis())
+            .put("host", place.host).put("port", place.port).put("paired_at", System.currentTimeMillis()).put("cloud", cloud)
             .put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP)).put("token", Base64.encodeToString(sealed, Base64.NO_WRAP))
         prefs(context).edit().putString("pc-$id", o.toString()).commit()
     }
@@ -84,7 +84,7 @@ object Pcs {
         } catch (_: GeneralSecurityException) {
             throw gone // the key was lost, for example after the phone was set up again
         }
-        return Pc(id, o.getString("name"), PcLink(Place(o.getString("host"), o.getInt("port")), o.getString("fingerprint"), token))
+        return Pc(id, o.getString("name"), o.optBoolean("cloud"), PcLink(Place(o.getString("host"), o.getInt("port")), o.getString("fingerprint"), token))
     }
 
     @Synchronized
@@ -98,8 +98,11 @@ object Pcs {
         prefs(context).edit().remove("pc-$id").commit()
     }
 
-    /** Where the PC is now. Home networks give out new addresses from time to time. */
-    fun find(context: Context, id: String): Place? = Finder.search(only = id).firstOrNull()?.place?.also { moved(context, id, it) }
+    @Synchronized
+    fun isCloud(context: Context, id: String) = entry(context, id)?.optBoolean("cloud") == true
+
+    /** Where the PC is now. Home networks give out new addresses from time to time; a cloud server keeps its address. */
+    fun find(context: Context, id: String): Place? = if (isCloud(context, id)) null else Finder.search(only = id).firstOrNull()?.place?.also { moved(context, id, it) }
 
     /** One request, at the new address if the old one does not answer. */
     fun <T> ask(context: Context, id: String, action: (PcLink) -> T): T {

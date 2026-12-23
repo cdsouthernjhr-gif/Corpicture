@@ -46,6 +46,16 @@ Aplikasi tidak boleh mengembalikan perkataan yang memang tidak kedengaran dalam 
 
 Fail dari telefon dipadam dari PC sebaik telefon mendapat hasilnya, melainkan anda menghidupkan **Keep files and results from phones on this PC**. **Remove** menolak telefon itu serta-merta, contohnya jika telefon hilang.
 
+## Cloud (pilihan)
+
+Memerlukan [pelayan anda sendiri](../cloud/README.md).
+
+1. Buka *Cloud*, taip alamat dan kod daripada pelayan.
+2. Mulakan kerja seperti biasa. Aplikasi mencadangkan tempat dan menerangkan sebabnya.
+3. Jika Cloud dipilih, semak fail, saiz, masa dan kos, kemudian tekan *Send and process*. *Do not send* tidak menghantar apa-apa.
+
+*Delete everything there* memadam data anda pada pelayan. Hasil pada PC kekal.
+
 ## Projek
 
 Setiap projek boleh dieksport sebagai fail kecil dan dibuka pada PC atau Android. Foto dan video **tidak** termasuk dalam fail itu.
@@ -85,6 +95,10 @@ Jika Wi-Fi terputus, kerja menyambung sendiri. Jika PC tidak dapat dihubungi sel
 ## Cadangan sebelum kerja bermula
 
 Aplikasi menunjukkan tempat yang dicadangkan, sebabnya, anggaran masa, storan dan memori, serta apa yang berlaku jika anda memilih tempat lain. Tiada apa-apa bermula sebelum anda memilih. Anggaran bertambah baik selepas beberapa kerja; "Not known before the first time" bermaksud kerja jenis itu belum pernah diukur pada peranti tersebut.
+
+## Cloud pada telefon (pilihan)
+
+Buka *Devices*, bahagian *Cloud*, dan sambungkan [pelayan anda sendiri](../cloud/README.md). Aplikasi meminta persetujuan bagi setiap fail sebelum menghantarnya.
 
 ## Semasa kerja berjalan
 

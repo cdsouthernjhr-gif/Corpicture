@@ -25,6 +25,9 @@ CODES = {
     "PAIRING_FAILED": ("The code does not match.", "Check the code on the PC and try again.", True),
     "NOT_PAIRED": ("The PC does not accept this phone any more.", "Pair the phone with the PC again.", False),
     "PC_UNREACHABLE": ("The PC is off, asleep or in another network.", "Open RestoreAI Studio on the PC and use the same Wi-Fi.", True),
+    "CLOUD_UNREACHABLE": ("There is no internet connection, or the cloud server is off.", "Check the internet connection. The work goes on by itself.", True),
+    "QUOTA_EXCEEDED": ("The monthly limit of the cloud server is used up.", "Do it on your own device, or raise the limit on the server.", False),
+    "CONSENT_MISSING": ("Files go to the cloud only when you agree each time.", "Start the work again and agree to send the file.", False),
     "INVALID_INPUT": ("A value is not allowed.", "Check the values.", False),
 }
 

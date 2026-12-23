@@ -89,7 +89,7 @@ class WorkService : Service() {
             .setContentTitle(
                 when {
                     job?.type == "model_download" -> "Downloading an AI model"
-                    job?.onPc == true -> "Restoring on the PC"
+                    job?.onPc == true -> if (Pcs.isCloud(this, job.spec.getString("pc"))) "Restoring in the cloud" else "Restoring on the PC"
                     else -> "Restoring"
                 },
             )

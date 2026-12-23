@@ -147,9 +147,45 @@ void main() {
     expect(r.others.first.bad.single, contains('93 MB'));
   });
 
-  test('the cloud is never recommended', () {
-    final cloud = noCloud()..blocked = null;
-    expect(recommend([cloud]).best, null);
+  group('the cloud', () {
+    const server = {'id': 'cc', 'name': 'My server'};
+    final answer = {..._free, 'cost': 0.042, 'currency': 'USD', 'seconds': 60, 'basis': 'history'};
+    WorkPlace cloud([Json change = const {}]) => judgeCloud(big, server, {...answer, ...change});
+
+    test('is not recommended while an own device can do the work, even when it is faster', () {
+      final r = recommend([judgePhone(big, phone(), model: model(250), seconds: 4000), cloud()]);
+      expect(where(r), here);
+      expect(r.others.single.good.single, contains('faster: about 60 s plus sending'));
+      expect(r.others.single.price, 'About 0.04 USD');
+      expect(r.others.single.bad.first, contains('leaves your network'));
+    });
+
+    test('is recommended only when nothing else is possible, and says why', () {
+      final r = recommend([judgePhone(video, phone()), judgeCloud(video, server, answer)]);
+      expect((where(r), r.best!.pc), ('CLOUD', 'cc'));
+      expect(r.reasons, contains('This phone: This function needs the Windows app.'));
+    });
+
+    test('says when its limit is used up or it does not answer', () {
+      expect(cloud({'problem': 'The limit is used up.'}).blocked, 'The limit is used up.');
+      expect(
+        recommend([
+          cloud({'error': 'No answer.'}),
+        ]).best,
+        null,
+      );
+      expect(cloud({'cost': null}).price, startsWith('Not known'));
+    });
+
+    test('is compared with this PC in the Windows app', () {
+      final r = recommend([
+        judgeThisPc(big, {..._free, 'waiting': 2}),
+        cloud(),
+      ]);
+      expect((where(r), r.best!.pc, r.best!.sent), (there, null, false));
+      expect(r.best!.bad.single, contains('(2)'));
+      expect(r.reasons, contains('The file stays on this PC.'));
+    });
   });
 
   test('the sound inside a video is not sent alone', () {

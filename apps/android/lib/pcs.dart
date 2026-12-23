@@ -5,17 +5,19 @@ import 'package:shared_ui/shared_ui.dart';
 import 'app_state.dart';
 import 'restore.dart';
 
-/// Pairing with Windows PCs, and the PCs that are paired.
-class PcSection extends StatelessWidget {
-  const PcSection(this.state, {super.key});
-  final AppState state;
+/// Connects to what a QR code names, a PC or a cloud server, after the user has read what that means.
+Future<void> scanCode(BuildContext context, AppState state) => attempt(context, () async {
+  final link = await state.device.scan();
+  if (link == null || !context.mounted) return null;
+  final pc = await state.device.pairBegin(link: link);
+  if (!context.mounted || !await _agree(context, state, pc)) return null;
+  await state.pair();
+  return AppState.isCloud(pc) ? 'Connected to ${pc['name']}' : 'Paired with ${pc['name']}';
+});
 
-  Future<void> _scan(BuildContext context) => attempt(context, () async {
-    final link = await state.device.scan();
-    if (link == null || !context.mounted) return null;
-    final pc = await state.device.pairBegin(link: link);
-    if (!context.mounted) return null;
-    final yes = await confirm(
+Future<bool> _agree(BuildContext context, AppState state, Json pc) {
+  if (!AppState.isCloud(pc)) {
+    return confirm(
       context,
       title: 'Pair with "${pc['name']}"?',
       text:
@@ -23,14 +25,31 @@ class PcSection extends StatelessWidget {
           'Only the photos, videos and sounds you choose are sent there, encrypted, inside your own network.',
       action: 'Pair',
     );
-    if (!yes) return null;
-    await state.pair();
-    return 'Paired with ${pc['name']}';
-  });
+  }
+  if (state.cloud != null && state.cloud!['id'] != pc['id']) {
+    throw AppException('Disconnect ${state.cloud!['name']} first.', code: 'BUSY');
+  }
+  return confirm(
+    context,
+    title: 'Connect to "${pc['name']}"?',
+    text:
+        'This is a server in the internet, not a PC in your home. Connecting sends nothing. The app asks before each file '
+        'that would go there.',
+    action: 'Connect',
+  );
+}
+
+/// Pairing with Windows PCs, and the PCs that are paired.
+class PcSection extends StatelessWidget {
+  const PcSection(this.state, {super.key});
+  final AppState state;
 
   Future<void> _typeCode(BuildContext context, String host, int port) async {
     final pc = await state.device.pairBegin(host: host, port: port);
     if (!context.mounted) return;
+    if (AppState.isCloud(pc)) {
+      throw AppException('This is a cloud server. Connect to it under Cloud.', code: 'INVALID_INPUT');
+    }
     final code = await askName(
       context,
       title: 'Pair with "${pc['name']}"?',
@@ -70,19 +89,19 @@ class PcSection extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (state.pcs.isEmpty)
+        if (state.windowsPcs.isEmpty)
           const Text(
             'Let your own PC do the heavy work, also faces and videos. On the PC, open Device Bridge in RestoreAI Studio, '
             'switch it on and choose "Pair a phone". Both must be in the same Wi-Fi.',
           ),
-        for (final pc in state.pcs) _pc(context, pc),
+        for (final pc in state.windowsPcs) _pc(context, pc),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             FilledButton.tonalIcon(
-              onPressed: () => _scan(context),
+              onPressed: () => scanCode(context, state),
               icon: const Icon(Icons.qr_code_scanner),
               label: const Text('Scan the QR code'),
             ),
@@ -120,6 +139,118 @@ class PcSection extends StatelessWidget {
           PopupMenuItem(value: 'check', child: Text('Check the connection')),
           PopupMenuItem(value: 'remove', child: Text('Remove')),
         ],
+      ),
+    );
+  }
+}
+
+/// The connection to a cloud server. Without one, nothing is ever sent to the internet.
+class CloudSection extends StatelessWidget {
+  const CloudSection(this.state, {super.key});
+  final AppState state;
+
+  Future<void> _connect(BuildContext context) => attempt(context, () async {
+    final typed = await askName(
+      context,
+      title: 'Address of the server',
+      label: 'For example 203.0.113.7',
+      action: 'Next',
+    );
+    if (typed == null || !context.mounted) return null;
+    final found = RegExp(r'^([A-Za-z0-9.-]{1,253})(?::(\d{1,5}))?$').firstMatch(typed.trim());
+    final port = int.parse(found?[2] ?? '$bridgePort');
+    if (found == null || port < 1 || port > 65535) {
+      throw AppException('Type the address that the server shows, for example 203.0.113.7.', code: 'INVALID_INPUT');
+    }
+    final Json server;
+    try {
+      server = await state.device.pairBegin(host: found[1], port: port);
+    } on AppException catch (e) {
+      if (e.code != 'PC_UNREACHABLE') rethrow;
+      throw AppException(
+        'The cloud server does not answer. Check the address and that its port is open.',
+        code: e.code,
+      );
+    }
+    if (!AppState.isCloud(server)) throw AppException('This is a PC. Pair it under Windows PC.', code: 'INVALID_INPUT');
+    if (!context.mounted || !await _agree(context, state, server) || !context.mounted) return null;
+    final code = await askName(context, title: 'Code', label: 'Code that the server shows', action: 'Connect');
+    if (code == null) return null;
+    await state.pair(code: code);
+    return 'Connected to ${server['name']}';
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cloud = state.cloud, about = state.pcAbout[cloud?['id']];
+    return Section(
+      title: 'Cloud',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: cloud == null
+            ? [
+                const Text(
+                  'Not connected. Your files are never sent to the internet. This app has no cloud of its own; with your own '
+                  'server it can do work that is too much for your devices.',
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(onPressed: () => _connect(context), child: const Text('Connect a server')),
+                    TextButton(onPressed: () => scanCode(context, state), child: const Text('Scan its QR code')),
+                  ],
+                ),
+              ]
+            : [
+                Text('${cloud['name']} (${cloud['host']})', style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 6),
+                if (about?['error'] != null)
+                  Text('${about!['error']}', style: const TextStyle(color: warningColor))
+                else if (about?['cloud'] == null)
+                  Text('Checking the connection…', style: mutedText(context))
+                else
+                  CloudFacts({...about!['cloud'] as Json, 'functions': about['functions']}),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => attempt(context, () => state.askPc(cloud['id'] as String)),
+                      child: const Text('Check'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final yes = await confirm(
+                          context,
+                          title: 'Delete everything there?',
+                          text:
+                              'Unfinished work in the cloud stops. Its files, results and the list of work are deleted from '
+                              'the server. Results on this phone stay.',
+                          action: 'Delete',
+                        );
+                        if (yes && context.mounted) await attempt(context, state.deleteCloudData);
+                      },
+                      child: const Text('Delete data there'),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final yes = await confirm(
+                          context,
+                          title: 'Disconnect ${cloud['name']}?',
+                          text:
+                              'Everything of this phone is deleted from the server, and unfinished work there stops. '
+                              'Results on this phone stay. To connect again you need a new code.',
+                          action: 'Disconnect',
+                        );
+                        if (yes && context.mounted) await attempt(context, () => state.removePc(cloud));
+                      },
+                      child: const Text('Disconnect'),
+                    ),
+                  ],
+                ),
+              ],
       ),
     );
   }
@@ -193,6 +324,7 @@ class WherePicker extends StatelessWidget {
             leadingIcon: Icon(switch (where) {
               AppState.automatic => Icons.alt_route,
               AppState.thisPhone => Icons.phone_android_outlined,
+              _ when state.goesToCloud(where) => Icons.cloud_outlined,
               _ => Icons.desktop_windows_outlined,
             }),
             initialSelection: where,
@@ -211,6 +343,7 @@ class WherePicker extends StatelessWidget {
                   AppState.automatic =>
                     'The app compares the places, recommends one and says why. You decide each time.',
                   AppState.thisPhone => 'Nothing is sent.',
+                  _ when state.goesToCloud(where) => 'The app still asks before each file is sent over the internet.',
                   _ =>
                     'Files are sent to your own PC, encrypted and only inside your network. The originals stay here.',
                 },
@@ -222,11 +355,23 @@ class WherePicker extends StatelessWidget {
   }
 }
 
-const _placeIcons = {
-  ProcessingLocation.localAndroid: Icons.phone_android_outlined,
-  ProcessingLocation.localWindows: Icons.desktop_windows_outlined,
-  ProcessingLocation.cloud: Icons.cloud_outlined,
-};
+/// Asks before this file goes to the cloud. False when the user does not want it.
+Future<bool> askConsent(BuildContext context, AppState state, Json media, WorkPlace place) => askCloud(
+  context,
+  place: place,
+  file: fileName(media['path'] as String),
+  bytes: media['size_bytes'] as num,
+  server: '${state.cloud!['host']}',
+  account: state.pcAbout[state.cloud!['id']]?['cloud'] as Json?,
+);
+
+/// The cloud for one piece of work, or the reason why it is not possible as an error.
+Future<WorkPlace> cloudFor(AppState state, Json media, String type, Json params) async {
+  final r = await state.plan(media, type, params);
+  final place = [?r.best, ...r.others].firstWhere((p) => p.location == ProcessingLocation.cloud);
+  if (!place.possible) throw AppException(place.blocked!);
+  return place;
+}
 
 /// Shows the recommendation with its reasons, and what the other places would mean. Returns the chosen place.
 Future<WorkPlace?> askWhere(BuildContext context, AppState state, Json media, String type, Json params) =>
@@ -235,111 +380,8 @@ Future<WorkPlace?> askWhere(BuildContext context, AppState state, Json media, St
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _RouteSheet(state.plan(media, type, params)),
+      builder: (_) => RouteView(state.plan(media, type, params)),
     );
-
-class _RouteSheet extends StatelessWidget {
-  const _RouteSheet(this.plan);
-  final Future<Recommendation> plan;
-
-  static String _time(WorkPlace p) => p.seconds == null
-      ? 'Not known before the first time'
-      : 'About ${longTime(p.seconds!)}${p.pc == null ? '' : ' plus sending'}, ${p.measured == 'test' ? 'from a short speed test' : 'from earlier work'}';
-
-  Widget _facts(WorkPlace p) => Column(
-    children: [
-      Fact('Time', _time(p)),
-      if ((p.storage ?? 0) > 0) Fact('Storage here', 'Up to ${fileSize(p.storage!)} for a while'),
-      if (p.ram != null) Fact('Memory', 'About ${fileSize(p.ram!)}'),
-    ],
-  );
-
-  Widget _line(IconData icon, String text, {Color? color}) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, size: 16, color: color),
-        ),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text)),
-      ],
-    ),
-  );
-
-  List<Widget> _against(WorkPlace p) => [
-    for (final b in p.bad) _line(Icons.remove_circle_outline, b, color: warningColor),
-  ];
-
-  Widget _other(BuildContext context, WorkPlace p) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Divider(height: 28),
-      Row(
-        children: [
-          Icon(_placeIcons[p.location]),
-          const SizedBox(width: 10),
-          Expanded(child: Text(p.name, style: Theme.of(context).textTheme.titleSmall)),
-        ],
-      ),
-      const SizedBox(height: 6),
-      if (p.blocked != null)
-        Text(p.blocked!, style: mutedText(context))
-      else ...[
-        _facts(p),
-        const SizedBox(height: 6),
-        for (final g in p.good) _line(Icons.check_circle_outline, g),
-        ..._against(p),
-        const SizedBox(height: 6),
-        OutlinedButton(
-          onPressed: () => Navigator.pop(context, p),
-          child: Text('Process on ${p.pc == null ? 'this phone' : p.name}'),
-        ),
-      ],
-    ],
-  );
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: plan,
-    builder: (context, r) {
-      final plan = r.data, best = plan?.best;
-      return ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        children: [
-          if (r.hasError)
-            Text('${r.error}', style: const TextStyle(color: warningColor))
-          else if (plan == null) ...[
-            const Text('Comparing the places for this work…'),
-            const SizedBox(height: 12),
-            const LinearProgressIndicator(),
-            const SizedBox(height: 20),
-          ] else ...[
-            Text(
-              best == null ? 'No place can do this now' : 'Recommended: ${best.name}',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 10),
-            if (best != null) ...[
-              for (final why in plan.reasons) _line(Icons.check_circle_outline, why),
-              ..._against(best),
-              const SizedBox(height: 10),
-              _facts(best),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: () => Navigator.pop(context, best), child: const Text('Use recommended')),
-            ],
-            for (final p in plan.others) _other(context, p),
-          ],
-          const SizedBox(height: 12),
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        ],
-      );
-    },
-  );
-}
 
 /// Faces need more memory than a phone has, so this always goes to a PC.
 class FacePage extends StatefulWidget {

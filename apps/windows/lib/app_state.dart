@@ -26,6 +26,7 @@ enum Place {
   projects('Projects', Area.projects),
   models('AI Models', Area.models),
   bridge('Device Bridge', Area.bridge),
+  cloud('Cloud', Area.cloud),
   queue('Jobs', Area.queue),
   hardware('Hardware', Area.hardware),
   settings('Settings', Area.settings);
@@ -35,7 +36,7 @@ enum Place {
   final Area section;
 }
 
-enum Area { dashboard, photo, video, audio, projects, models, bridge, queue, hardware, settings }
+enum Area { dashboard, photo, video, audio, projects, models, bridge, cloud, queue, hardware, settings }
 
 /// What the user did in the photo editor, with undo and redo.
 class EditHistory {
@@ -258,6 +259,7 @@ class AppState extends ChangeNotifier {
     models = _list(await a.send('GET', '/models'));
     hardware = await a.send('GET', '/hardware') as Json;
     settings = await a.send('GET', '/settings') as Json;
+    cloud = await a.send('GET', '/cloud') as Json;
     stats = await a.send('GET', '/stats') as Json;
     _changed();
   }
@@ -289,6 +291,8 @@ class AppState extends ChangeNotifier {
         unawaited(_loadModels());
       case 'bridge':
         unawaited(_bridgeChanged());
+      case 'cloud':
+        unawaited(loadCloud().catchError((Object e) => debugPrint('cloud: $e')));
     }
     _changed();
   }
@@ -365,6 +369,53 @@ class AppState extends ChangeNotifier {
   Future<void> closePairing() async => _setBridge(await api!.send('DELETE', '/bridge/pairing'));
   Future<void> removePhone(String id) async => _setBridge(await api!.send('DELETE', '/bridge/devices/$id'));
   Future<void> cancelPhoneJob(int id) async => _setBridge(await api!.send('POST', '/bridge/jobs/$id/cancel'));
+
+  // Cloud
+
+  Json? cloud;
+  Json? get cloudConnection => cloud?['connection'] as Json?;
+
+  void _setCloud(Object? answer) {
+    cloud = answer as Json;
+    _changed();
+  }
+
+  Future<void> loadCloud() async => _setCloud(await api!.send('GET', '/cloud'));
+
+  /// Asks the server for its limits and use. Its answer or the problem is in [cloud].
+  Future<void> checkCloud() async => _setCloud(await api!.send('POST', '/cloud/check'));
+  Future<void> connectCloud(String provider, Json form) async =>
+      _setCloud(await api!.send('POST', '/cloud/connection', {'provider': provider, 'form': form}));
+  Future<void> setCloudWhere(String where) async => _setCloud(await api!.send('PUT', '/cloud/where', {'where': where}));
+  Future<String> deleteCloudData() async {
+    _setCloud(await api!.send('DELETE', '/cloud/data'));
+    return 'Everything of this PC was deleted there.';
+  }
+
+  Future<String> disconnectCloud() async {
+    final answer = await api!.send('DELETE', '/cloud/connection') as Json;
+    _setCloud(answer);
+    return answer['told'] == true
+        ? 'Disconnected. Everything of this PC was deleted there.'
+        : 'Disconnected here. The server could not be reached; it deletes the files by itself after its waiting time.';
+  }
+
+  Json? jobMedia(int id) => _list(project?['media'] ?? []).where((m) => m['id'] == id).firstOrNull;
+
+  Future<Json> planCloud(int media, String type, Json params) async =>
+      await api!.send('POST', '/cloud/plan', {'media_id': media, 'type': type, 'params': params}) as Json;
+
+  /// Only call this after the user agreed to send this file.
+  Future<void> sendToCloud(int media, String type, Json params, String folder) async {
+    await api!.send('POST', '/cloud/jobs', {
+      'media_id': media,
+      'type': type,
+      'params': params,
+      'folder': folder,
+      'consent': true,
+    });
+    await _loadProjects();
+  }
 
   /// Turns automatic scratch detection on (with this sensitivity) or off (null).
   Future<void> suggestDamage(int id, double? sensitivity) async {

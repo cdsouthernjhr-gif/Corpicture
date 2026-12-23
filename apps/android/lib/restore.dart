@@ -125,7 +125,7 @@ class JobTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = job['status'] as String, active = status == 'running' || status == 'queued';
     final progress = (job['progress'] as num).toDouble(), stats = job['stats'] as Json?;
-    final here = AppState.isOurs(job), onPc = job['device_id'] != null;
+    final here = AppState.isOurs(job), onPc = job['device_id'] != null, inCloud = AppState.inCloud(job);
     void Function() act(Future<Object?> Function() f) =>
         () => attempt(context, f);
     return Card(
@@ -160,7 +160,14 @@ class JobTile extends StatelessWidget {
               SelectableText('${job['error']}', style: TextStyle(color: statusColors['failed'])),
             if (status == 'done' && stats?['seconds'] != null)
               Text(
-                'Made on ${onPc ? 'the PC' : 'this device'} in ${shortTime(stats!['seconds'] as num)}',
+                'Made ${inCloud
+                    ? 'in the cloud'
+                    : onPc
+                    ? 'on the PC'
+                    : 'on this device'} in ${shortTime(stats!['seconds'] as num)}'
+                '${stats['cost'] == null ? '' : '. Cost: ${(WorkPlace(ProcessingLocation.cloud, '')
+                        ..cost = stats['cost'] as num
+                        ..currency = '${stats['currency'] ?? ''}').price}'}',
                 style: mutedText(context),
               ),
             Wrap(
@@ -174,7 +181,25 @@ class JobTile extends StatelessWidget {
                 if (here && status == 'interrupted')
                   TextButton(onPressed: act(() => state.resumeJob(job)), child: const Text('Continue')),
                 if (here && (status == 'failed' || status == 'cancelled'))
-                  TextButton(onPressed: act(() => state.resumeJob(job)), child: const Text('Try again')),
+                  TextButton(
+                    onPressed: act(() async {
+                      if (!inCloud) {
+                        await state.resumeJob(job);
+                        return null;
+                      }
+                      final media = state.media.values
+                          .expand((l) => l)
+                          .where((m) => m['id'] == job['media_id'])
+                          .firstOrNull;
+                      if (media == null) throw AppException('Open the file again and start new work.');
+                      final place = await cloudFor(state, media, job['type'] as String, job['params'] as Json);
+                      if (context.mounted && await askConsent(context, state, media, place)) {
+                        await state.resumeJob(job, agreed: true);
+                      }
+                      return null;
+                    }),
+                    child: const Text('Try again'),
+                  ),
                 if (active || status == 'interrupted')
                   TextButton(onPressed: act(() => state.cancelJob(job)), child: const Text('Cancel'))
                 else
@@ -274,10 +299,12 @@ Future<void> startWork(
   final decided =
       params['into_video'] == true || pc != null || state.where == AppState.thisPhone && !pcOnly.contains(type);
   if (params['into_video'] == true) pc = null;
+  WorkPlace? cloud;
   if (!decided) {
     final place = await askWhere(context, state, media, type, params);
     if (place == null || !context.mounted) return;
     pc = place.pc;
+    if (place.location == ProcessingLocation.cloud) cloud = place;
     final model = pc == null ? state.neededModel(type, params) : null;
     if (model != null && model['ready'] != true) {
       await askDownload(context, state, model);
@@ -286,7 +313,13 @@ Future<void> startWork(
     }
   }
   await attempt(context, () async {
-    await state.restore(media, type, params, pc: pc);
+    var agreed = false;
+    if (state.goesToCloud(pc)) {
+      cloud ??= await cloudFor(state, media, type, params);
+      if (!context.mounted || !await askConsent(context, state, media, cloud!)) return null;
+      agreed = true;
+    }
+    await state.restore(media, type, params, pc: pc, agreed: agreed);
     if (back && context.mounted) Navigator.pop(context);
     return null;
   });

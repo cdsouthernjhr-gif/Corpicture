@@ -30,4 +30,4 @@ Repositori, susunan kod, pangkalan data, kontrak data, ujian dan persekitaran bi
 |---|---|---|
 | Banyak pakej kongsi | `shared_core`, `shared_ui`, `database` | Pakej kosong hanya menambah kerja; boleh dipecahkan apabila isinya besar |
 | 7 entri menu di bawah pada telefon | 5 di bawah, Devices dan Settings di atas | Tujuh entri terlalu sempit pada telefon. Tablet memaparkan semuanya di tepi |
-| Folder `cloud`, `device_bridge` | Belum dicipta | Dicipta bersama kod sebenar, bukan sebagai folder kosong |
+| Folder `cloud`, `device_bridge` | Dicipta bersama kod sebenar dalam Phase 7 dan 9 | Selesai |

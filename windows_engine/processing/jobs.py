@@ -42,7 +42,7 @@ class JobQueue:
         self._cancelled = set()
         self._paused = set()
         # Whatever was running when the app last ended can be resumed by the user.
-        for job in db.all("SELECT id FROM restoration_jobs WHERE status='running'"):
+        for job in db.all("SELECT id FROM restoration_jobs WHERE status='running' AND location<>'CLOUD'"):
             self._update(job["id"], status="interrupted", note="The app closed while this job was running.")
             db.log("interrupted", job["id"])
         self.clean_temp()
@@ -82,6 +82,8 @@ class JobQueue:
             if not full:
                 row["params"] = {k: v for k, v in row["params"].items() if k not in LONG}
             row["stats"] = json.loads(row["stats"]) if row["stats"] else None
+            if row["location"] == "CLOUD":  # cloud/adapter does this work; empty for jobs that came with a project file
+                row["cloud"] = self.db.one("SELECT provider, status, consent_at, seconds, cost, currency, deleted_at FROM cloud_jobs WHERE job_id=?", job_id)
             row["help"] = explain(row["error_code"]) if row["error"] else None
         return row
 
@@ -145,7 +147,7 @@ class JobQueue:
     def _loop(self):
         while not self._stop:
             with self._lock:
-                job = self.db.one("SELECT id FROM restoration_jobs WHERE status='queued' ORDER BY id LIMIT 1")
+                job = self.db.one("SELECT id FROM restoration_jobs WHERE status='queued' AND location<>'CLOUD' ORDER BY id LIMIT 1")
                 if job:
                     self._current = job["id"]
                     self._update(job["id"], status="running", started_at=now())

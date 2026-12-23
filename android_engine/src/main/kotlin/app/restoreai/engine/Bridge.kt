@@ -57,7 +57,7 @@ class PairLink(val places: List<Place>, val fingerprint: String, val code: Strin
             if (!text.startsWith("restoreai://pair?") || text.length > 1000) throw bad
             val values = text.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
             val port = values["p"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: throw bad
-            val hosts = values["a"].orEmpty().split(',').filter { Regex("[0-9.]{7,15}").matches(it) }
+            val hosts = values["a"].orEmpty().split(',').filter { Regex("[0-9A-Za-z.-]{1,253}").matches(it) }
             val fingerprint = values["f"]?.takeIf { Regex("[0-9a-f]{64}").matches(it) } ?: throw bad
             if (hosts.isEmpty()) throw JobError("PC_UNREACHABLE", "The PC is not connected to a network.")
             return PairLink(hosts.map { Place(it, port) }, fingerprint, values["c"]?.takeIf { it.length in 6..32 } ?: throw bad)
@@ -132,6 +132,11 @@ class PcLink(@Volatile var place: Place, private val fingerprint: String?, priva
     /** Asks what this work would mean for the PC. Nothing is started. */
     fun plan(work: JSONObject) = json("POST", "/v1/plan", work, 15_000)
 
+    /** A cloud server deletes everything this phone has there. */
+    fun deleteAll() {
+        json("DELETE", "/v1/data")
+    }
+
     /** The PC forgets this phone. */
     fun leave() {
         json("DELETE", "/v1/pc", timeout = 20_000)
@@ -147,6 +152,9 @@ class Pairing(private val link: PcLink, private val phoneId: String, private val
         private set
     lateinit var name: String
         private set
+    /** A server in the internet, not a PC at home. */
+    var cloud = false
+        private set
     val fingerprint get() = link.seen!!
     val place get() = link.place
 
@@ -156,6 +164,7 @@ class Pairing(private val link: PcLink, private val phoneId: String, private val
         nonce = a.getString("nonce")
         id = a.getString("id")
         name = a.getString("name")
+        cloud = a.optBoolean("cloud")
         if (listOf(session, nonce, id).any { !Regex("[0-9a-f]{32}").matches(it) }) {
             throw JobError("PAIRING_FAILED", "The PC gave an answer that cannot be used.")
         }
@@ -251,8 +260,10 @@ class RemoteJob(
     private val find: () -> Place?, // looks for the PC at another address
     private val patience: Long = 10 * 60_000,
     private val space: (Long) -> Unit = {},
+    private val there: String = "PC", // or "cloud", for the messages
 ) {
-    class Result(val file: File, val name: String, val seconds: Double)
+    /** [cost]: what the owner of a cloud server pays for this work, if the server knows its price. */
+    class Result(val file: File, val name: String, val seconds: Double, val cost: Double?, val currency: String)
 
     private fun path(rest: String = "") = "/v1/jobs/${URLEncoder.encode(key, "UTF-8")}$rest"
 
@@ -277,7 +288,7 @@ class RemoteJob(
             } catch (_: IOException) {
                 if (lost == 0L) lost = System.nanoTime()
                 if ((System.nanoTime() - lost) / 1_000_000 > patience) throw Unreachable()
-                tell("No connection to the PC. Trying again…")
+                tell("No connection to the $there. Trying again…")
                 pause(wait)
                 wait = minOf(wait * 2, 15_000)
                 find()?.let { link.place = it }
@@ -304,27 +315,27 @@ class RemoteJob(
             when (state.getString("status")) {
                 "uploading" -> {
                     if (state.getLong("received") == 0L && ++damaged > 3) {
-                        throw JobError("DOWNLOAD_FAILED", "The file arrived damaged three times. Check the Wi-Fi and try again.")
+                        throw JobError("DOWNLOAD_FAILED", "The file arrived damaged three times. Check the connection and try again.")
                     }
                     send(state.getLong("received"))
                     began = System.nanoTime()
                 }
-                "queued" -> now("Waiting for the PC")
+                "queued" -> now("Waiting for the $there")
                 "running" -> {
-                    now(if (state.isNull("note")) "The PC is working" else state.getString("note"))
+                    now(if (state.isNull("note")) "The $there is working" else state.getString("note"))
                     work.progress((state.getDouble("progress") * 1000).toLong(), 1000)
                 }
                 "done" -> return fetch(state)
                 "interrupted" -> if (state.optString("note") == "Paused.") {
-                    now("Paused on the PC") // somebody did that there, so it waits
+                    now("Paused on the $there") // somebody did that there, so it waits
                 } else {
-                    state = patiently { link.json("POST", "/v1/jobs", spec) } // the app on the PC was closed and opened
+                    state = patiently { link.json("POST", "/v1/jobs", spec) } // it was closed there and opened
                 }
-                "cancelled" -> throw JobError("PROCESSING_FAILED", if (state.isNull("error")) "The work was cancelled on the PC." else state.getString("error"))
-                "delivered" -> throw JobError("NOT_FOUND", "The PC has already given back this result. Start a new job.")
+                "cancelled" -> throw JobError("PROCESSING_FAILED", if (state.isNull("error")) "The work was cancelled on the $there." else state.getString("error"))
+                "delivered" -> throw JobError("NOT_FOUND", "The $there has already given back this result. Start a new job.")
                 else -> throw JobError(
                     if (state.isNull("error_code")) "PROCESSING_FAILED" else state.getString("error_code"),
-                    if (state.isNull("error")) "The PC could not do this work." else state.getString("error"),
+                    if (state.isNull("error")) "The $there could not do this work." else state.getString("error"),
                 )
             }
             // Often at first, then rarely: a long video does not need the phone awake every second.
@@ -343,7 +354,7 @@ class RemoteJob(
     }
 
     private fun send(from: Long) {
-        now("Sending to the PC")
+        now("Sending to the $there")
         val size = source.length()
         var at = from
         RandomAccessFile(source, "r").use { f ->
@@ -352,7 +363,7 @@ class RemoteJob(
                 f.seek(at)
                 f.readFully(piece)
                 val got = patiently { JSONObject(link.send("PUT", path("/data?offset=$at"), piece).decodeToString()).getLong("received") }
-                if (got !in 0..size) throw JobError("PROCESSING_FAILED", "The PC gave an answer that cannot be used.")
+                if (got !in 0..size) throw JobError("PROCESSING_FAILED", "The $there gave an answer that cannot be used.")
                 if (got < at) return // the PC lost what it had; the state tells where to begin
                 at = got
                 work.progress(at, size)
@@ -371,7 +382,7 @@ class RemoteJob(
         RandomAccessFile(part, "rw").use { out ->
             while (out.length() < size) {
                 val piece = patiently { link.send("GET", path("/result?offset=${out.length()}")) }
-                if (piece.isEmpty() || out.length() + piece.size > size) throw JobError("OUTPUT_INVALID", "The result on the PC has changed. Try again.")
+                if (piece.isEmpty() || out.length() + piece.size > size) throw JobError("OUTPUT_INVALID", "The result on the $there has changed. Try again.")
                 out.seek(out.length())
                 out.write(piece)
                 work.progress(out.length(), size)
@@ -382,7 +393,10 @@ class RemoteJob(
             throw JobError("DOWNLOAD_FAILED", "The result was damaged on the way. Continue to fetch it again.")
         }
         val given = info.getString("name").substringAfterLast('/').substringAfterLast('\\').replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trimStart('.').ifEmpty { "result" }
-        return Result(part, given, state.optDouble("seconds", 0.0))
+        return Result(
+            part, given, state.optDouble("seconds", 0.0),
+            if (state.isNull("cost")) null else state.optDouble("cost"), state.optString("currency"),
+        )
     }
 
     /** Call this after the result was saved: the PC then deletes its copies. */

@@ -11,11 +11,11 @@ flowchart LR
   D -. "database/migrations yang sama" .- DA
   W -. "shared_core, shared_ui" .- A
   N -- "Device Bridge: HTTPS, Wi-Fi yang sama" --> E
-  A -. "Phase 9: Cloud Adapter" .-> C[Pelayan pilihan]
-  E -. "Phase 9" .-> C
+  A -. "TLS, selepas persetujuan" .-> C[Pelayan Cloud anda, pilihan]
+  E -. "TLS, selepas persetujuan" .-> C
 ```
 
-Garis putus-putus ke Cloud **belum dibina**.
+Garis putus-putus ke Cloud hanya wujud selepas anda menyambungkan pelayan sendiri.
 
 | Folder | Isi |
 |---|---|
@@ -113,10 +113,22 @@ Pada PC: penghantaran 5 (15 jika fail melebihi 500 MB), setiap kerja yang menung
 
 **Masa** ialah median lima kerja terakhir yang serupa pada peranti itu, diskala mengikut saiz. Hanya jenis kerja dan kelajuannya disimpan. Pembesaran foto pertama menggunakan ujian laju: satu tile dengan model sebenar. Kerja lain yang belum pernah dibuat tiada anggaran.
 
-**Persetujuan:** dengan tetapan *Automatic*, tiada kerja bermula sebelum anda memilih. Jika PC hilang di tengah kerja, kerja itu dijeda, bukan dipindahkan secara senyap. **Cloud tidak pernah dicadangkan**, dan kini tidak tersedia.
+**Persetujuan:** dengan tetapan *Automatic*, tiada kerja bermula sebelum anda memilih. Jika PC hilang di tengah kerja, kerja itu dijeda, bukan dipindahkan secara senyap. **Cloud dicadangkan hanya apabila tiada peranti anda sendiri boleh melakukan kerja itu**, dan setiap fail tetap memerlukan persetujuan berasingan.
 
-PC tidak boleh menghantar kerja kepada telefon, jadi aplikasi Windows tidak mempunyai skrin cadangan sehingga ada pilihan Cloud.
+PC tidak boleh menghantar kerja kepada telefon. Aplikasi Windows menunjukkan cadangan apabila pelayan Cloud disambungkan.
 
-### Cloud Adapter (Phase 9, reka bentuk)
+### Cloud Adapter
 
-Satu antara muka kecil (hantar, status, ambil, batal, padam) tanpa ikatan kepada satu penyedia. Setiap penghantaran memerlukan persetujuan yang menyebut fail, destinasi dan kos. Fungsi ini kekal "tidak tersedia" sehingga ada pelayan sebenar. Akaun, kunci API dan kos memerlukan keputusan anda.
+| Bahagian | Tugas |
+|---|---|
+| `cloud/adapter/provider.py` | Apa yang mesti disokong oleh setiap penyedia: sambung, anggar, hantar, status, ambil, batal, padam |
+| `cloud/providers/` | Penyedia yang didaftarkan. Kini satu: pelayan RestoreAI anda sendiri |
+| `cloud/adapter/jobs.py` | Barisan Cloud pada PC, persetujuan, kemajuan, sambung semula |
+| `cloud/adapter/vault.py` | Token: DPAPI pada Windows, fail 0600 pada sistem lain |
+| `cloud/job_service/` | Pelayan: barisan, had bulanan, anggaran kos, pemadaman |
+
+**Keputusan:** protokol Device Bridge digunakan semula (TLS dengan sijil yang diingati, kod sekali guna, token yang boleh dibatalkan, cebisan boleh disambung). Telefon dan PC bercakap dengan pelayan secara sama, tanpa akaun pihak ketiga. API tempatan tidak pernah dibuka pada pelayan.
+
+**Persetujuan** diperiksa dalam skrin, dalam API Windows dan dalam lapisan natif Android. Kerja tanpa persetujuan ditolak dengan `CONSENT_MISSING`. Masa persetujuan disimpan dalam `cloud_jobs`.
+
+**Belum dibina:** penyegerakan projek, pengedaran model melalui Cloud, dan bil.

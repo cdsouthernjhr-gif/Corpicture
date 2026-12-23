@@ -588,7 +588,20 @@ class _RestoreState extends State<_Restore> {
         ),
         const SizedBox(height: 8),
         FilledButton(
-          onPressed: chosen.isEmpty ? null : () => attempt(context, s.restoreVideo),
+          onPressed: chosen.isEmpty
+              ? null
+              : () => startWork(
+                  context,
+                  s,
+                  s.videoId!,
+                  'video_restore',
+                  s.video!.options,
+                  folder: '${(s.video!.options['export'] as Map?)?['folder'] ?? ''}',
+                  () async {
+                    await s.restoreVideo();
+                    return null;
+                  },
+                ),
           child: const Text('Restore video'),
         ),
         const SizedBox(height: 8),

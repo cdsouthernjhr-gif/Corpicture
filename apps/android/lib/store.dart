@@ -200,23 +200,45 @@ class Store {
   /// All jobs, newest first.
   Future<List<Json>> jobs() async => (await db.query('restoration_jobs', orderBy: 'id DESC')).map(job).toList();
 
-  /// [pc]: the paired PC that does the work, or null for this device.
-  Future<int> addJob(Json media, String type, Json params, {String? pc}) => db.transaction((t) async {
+  /// [pc]: the paired PC or cloud server that does the work, or null for this device.
+  /// [consent]: for the cloud, when the user agreed to send this file.
+  Future<int> addJob(Json media, String type, Json params, {String? pc, String? consent}) => db.transaction((t) async {
     final id = await t.insert('restoration_jobs', {
       'project_id': media['project_id'],
       'media_id': media['id'],
       'type': type,
       'status': 'queued',
-      'location': (pc == null ? ProcessingLocation.localAndroid : ProcessingLocation.localWindows).id,
+      'location': switch (pc) {
+        null => ProcessingLocation.localAndroid,
+        _ when consent != null => ProcessingLocation.cloud,
+        _ => ProcessingLocation.localWindows,
+      }.id,
       'device_id': pc,
       'params': jsonEncode(params),
       'source_path': media['path'],
       if (pc == null) 'provider': 'CPU',
       'created_at': now(),
     });
+    if (consent != null) {
+      await t.insert('cloud_jobs', {
+        'job_id': id,
+        'provider': 'restoreai_server',
+        'remote_id': pc,
+        'status': 'waiting',
+        'consent_at': consent,
+        'size_bytes': media['size_bytes'],
+      });
+    }
     await _touch(t, media['project_id'] as int);
     return id;
   });
+
+  /// When the user agreed to send the file of this job to the cloud.
+  Future<String?> consent(int job) async =>
+      (await db.query('cloud_jobs', where: 'job_id = ?', whereArgs: [job])).firstOrNull?['consent_at'] as String?;
+
+  Future<void> noteCloud(int job, Json values) =>
+      db.update('cloud_jobs', values, where: 'job_id = ?', whereArgs: [job]);
 
   Future<void> updateJob(int id, Json values) => db.update(
     'restoration_jobs',

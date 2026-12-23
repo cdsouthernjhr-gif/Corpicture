@@ -89,6 +89,48 @@ class FakeApi implements Api {
     ],
   };
 
+  Json cloud = {
+    'providers': [
+      {'id': 'restoreai_server', 'title': 'Your own RestoreAI server', 'about': 'A computer you rent.'},
+    ],
+    'connection': null, 'where': 'auto', 'account': null, 'error': null, //
+    'this_pc': <String, dynamic>{'jobs': 0, 'seconds': 0, 'cost': null},
+  };
+  static const _account = <String, dynamic>{
+    'used_seconds': 600, 'left_seconds': 3000, 'minutes_per_month': 60, 'jobs': 2, 'price_per_hour': 0.5, //
+    'currency': 'USD', 'keep_hours': 24, 'functions': <String, dynamic>{},
+  };
+  Json here = {'problem': null, 'seconds': 900, 'basis': 'history', 'waiting': 0, 'cpu_percent': 4, 'ram_bytes': 1e9};
+
+  Object _cloud(String method, String path, Json? body) {
+    if (path == '/cloud/connection' && method == 'POST') {
+      cloud = {
+        ...cloud,
+        'connection': <String, dynamic>{
+          'title': 'Your own RestoreAI server', 'name': 'My server', 'host': '203.0.113.7', 'since': '2026-12-23', //
+        },
+        'account': _account,
+      };
+    } else if (path == '/cloud/connection') {
+      cloud = {...cloud, 'connection': null};
+      return <String, dynamic>{...cloud, 'told': true};
+    } else if (path == '/cloud/where') {
+      cloud = {...cloud, ...body!};
+    } else if (path == '/cloud/plan') {
+      return <String, dynamic>{
+        'work': <String, dynamic>{
+          'kind': 'photo', 'size': 5000, 'ending': '.png', 'width': 800, 'height': 600, 'channels': 2, //
+        },
+        'here': here,
+        'cloud': <String, dynamic>{
+          'problem': null, 'seconds': 60, 'basis': 'history', 'cost': 0.02, 'currency': 'USD', 'waiting': 0, //
+        },
+        'account': _account,
+      };
+    }
+    return cloud;
+  }
+
   Json _bridge(String method, String path, Json? body) {
     if (path == '/bridge' && body != null) {
       bridge = {...bridge, ...body, 'running': body['enabled'] ?? bridge['running'], 'port': 47653};
@@ -115,6 +157,7 @@ class FakeApi implements Api {
     if (path == '/jobs/2/cancel') throw ApiException('This job has already ended.');
     return switch (path) {
       '/jobs' => <Json>[job(1, 'interrupted')],
+      _ when path.startsWith('/cloud') => _cloud(method, path, body as Json?),
       _ when path.startsWith('/bridge') => _bridge(method, path, body as Json?),
       '/projects' when method == 'POST' => <String, dynamic>{'id': 1},
       '/projects' => <Json>[
@@ -225,7 +268,7 @@ Future<(FakeApi, AppState)> open(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('every finished page opens and unfinished ones do not', (tester) async {
+  testWidgets('every page opens', (tester) async {
     final (_, state) = await open(tester);
     await state.openProject(1);
     for (final (entry, titles) in [
@@ -237,6 +280,7 @@ void main() {
       ('Projects', ['Projects']),
       ('AI Models', ['AI Models']),
       ('Device Bridge', ['Device Bridge']),
+      ('Cloud', ['Cloud']),
       ('Jobs', ['Jobs']),
       ('Hardware', ['Hardware']),
       ('Settings', ['Settings']),
@@ -256,10 +300,6 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       }
-    }
-    for (final entry in ['Cloud']) {
-      await tester.tap(find.widgetWithText(ListTile, entry), warnIfMissed: false);
-      expect(state.page, Place.dashboard);
     }
     // Every section opens the tab that was used last.
     await tester.tap(find.widgetWithText(ListTile, 'Photo Restoration'));
@@ -663,5 +703,75 @@ void main() {
     expect(api.calls.last, 'GET /bridge');
     state.go(Place.dashboard);
     await tester.pump();
+  });
+
+  testWidgets('a photo goes to the cloud only after the user agreed', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    Future<void> clean() async {
+      state.go(Place.upscale);
+      await tester.pumpAndSettle();
+      final start = find.widgetWithText(FilledButton, 'Upscale');
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+    }
+
+    // Without a connection nothing is asked and nothing changes.
+    await clean();
+    expect(api.calls.where((c) => c.contains('/cloud/')), isEmpty);
+    expect(api.calls, contains('POST /jobs'));
+
+    state.go(Place.cloud);
+    await tester.pumpAndSettle();
+    expect(find.text('Not connected'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '203.0.113.7');
+    await tester.enterText(find.byType(TextField).last, 'ABCD2345');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect((api.lastBody! as Json)['form'], {'address': '203.0.113.7', 'code': 'ABCD2345'});
+    expect(find.text('60 minutes a month'), findsOneWidget);
+
+    // This PC is recommended although the cloud is faster.
+    api.calls.clear();
+    await clean();
+    expect(find.text('Recommended: This PC'), findsOneWidget);
+    expect(find.textContaining('It could be faster'), findsOneWidget);
+    await tester.ensureVisible(find.text('Process in the cloud'));
+    await tester.tap(find.text('Process in the cloud'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send this file to the cloud?'), findsOneWidget);
+    expect(find.text('About 0.02 USD'), findsOneWidget);
+    expect(find.textContaining('after 24 hours at the latest'), findsOneWidget);
+    await tester.tap(find.text('Do not send'));
+    await tester.pumpAndSettle();
+    expect(api.calls, isNot(contains('POST /cloud/jobs')));
+    expect(api.calls, isNot(contains('POST /jobs')));
+
+    // A PC that cannot do it: the cloud is recommended, and still asks. So does the fixed choice.
+    api.here = {...api.here, 'problem': 'This needs more memory.'};
+    await clean();
+    expect(find.text('Recommended: My server'), findsOneWidget);
+    await tester.tap(find.text('Use recommended'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send this file to the cloud?'), findsOneWidget);
+    await tester.tap(find.text('Do not send'));
+    await tester.pumpAndSettle();
+    await state.setCloudWhere('cloud');
+    await clean();
+    await tester.tap(find.text('Send and process'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('POST /cloud/jobs'));
+    final sent = api.lastBody! as Json;
+    expect((sent['consent'], sent['type'], sent['media_id']), (true, 'photo_upscale', 1));
+
+    state.go(Place.cloud);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Disconnect'));
+    await tester.pumpAndSettle();
+    expect(find.text('Not connected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

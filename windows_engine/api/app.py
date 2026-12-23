@@ -27,7 +27,11 @@ from ai_engine.image import edit, faces, repair, upscale
 from ai_engine.model_manager.store import ModelError, ModelStore
 from ai_engine.video import media as video
 
+from cloud.adapter.routes import Cloud, add_cloud_routes
+from cloud.job_service.service import Service
+
 from ..device_bridge.routes import Bridge, actions_from, add_bridge_routes
+from ..device_bridge.transfers import TYPES, PlanIn
 from ..processing import hardware
 from ..processing.jobs import JobQueue
 from ..storage import portable
@@ -37,7 +41,7 @@ from ..storage.temp import GB
 from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
 from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
@@ -182,8 +186,8 @@ class Events:
                 q.put_nowait(event)
 
 
-def create_app(data, token, scan_on_start=True, bridge_at=None):
-    """bridge_at: host and port of the Device Bridge, for tests."""
+def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
+    """bridge_at: host and port of the Device Bridge, for tests. cloud: the Config of a cloud server, see cloud/job_service."""
     data = Path(data)
     handler = start_log(data)
     db, notice = open_database(data)
@@ -193,14 +197,17 @@ def create_app(data, token, scan_on_start=True, bridge_at=None):
     events = Events()
     hw = hardware.HardwareService(db, events.publish)
     models = ModelStore(db, data, events.publish)
-    bridge = None
+    bridge = service = None
 
     def job_event(event):
         events.publish(event)
+        if service:
+            service.on_event(event)
         if bridge:
             bridge.transfers.on_event(event)
 
     queue = JobQueue(db, hw, models, data, job_event)
+    service = Service(db, queue, cloud) if cloud else None
 
     def check(given):
         return secrets.compare_digest(given.encode(), token.encode())
@@ -216,7 +223,9 @@ def create_app(data, token, scan_on_start=True, bridge_at=None):
         if scan_on_start and not hw.latest()["report"]:
             hw.start_scan()
         await asyncio.to_thread(bridge.start)
+        remote.jobs.start()
         yield
+        await asyncio.to_thread(remote.jobs.stop)
         await asyncio.to_thread(bridge.stop)
         await asyncio.to_thread(queue.stop)
         db.close()
@@ -485,6 +494,10 @@ def create_app(data, token, scan_on_start=True, bridge_at=None):
     restore_sound = add_audio_routes(app, auth, db, queue, facts, found)
 
     # jobs
+    def owner(jid):
+        """Who does this job: the queue of this PC or the cloud."""
+        return remote.jobs if found(queue.get(jid), "job")["location"] == "CLOUD" else queue
+
     @app.get("/jobs", dependencies=auth)
     def list_jobs():
         return queue.list()
@@ -506,22 +519,19 @@ def create_app(data, token, scan_on_start=True, bridge_at=None):
 
     @app.post("/jobs/{jid}/cancel", dependencies=auth)
     def cancel_job(jid: int):
-        found(queue.get(jid), "job")
-        if not queue.cancel(jid):
+        if not owner(jid).cancel(jid):
             raise HTTPException(409, "This job has already ended.")
         return queue.get(jid)
 
     @app.post("/jobs/{jid}/pause", dependencies=auth)
     def pause_job(jid: int):
-        found(queue.get(jid), "job")
-        if not queue.pause(jid):
+        if not owner(jid).pause(jid):
             raise HTTPException(409, "Only a running video job can be paused.")
         return queue.get(jid)
 
     @app.post("/jobs/{jid}/resume", dependencies=auth)
     def resume_job(jid: int):
-        found(queue.get(jid), "job")
-        if not queue.resume(jid):
+        if not owner(jid).resume(jid):
             raise HTTPException(409, "This job cannot be resumed now.")
         return queue.get(jid)
 
@@ -563,9 +573,25 @@ def create_app(data, token, scan_on_start=True, bridge_at=None):
         check=check_remote, start=start_remote, remove_media=remove_media,
         create_project=lambda name: create_project(ProjectIn(name=name)),
         add_media=lambda pid, path, sound: add_media(pid, MediaIn(path=path, sound_only=sound))), events.publish, VERSION,
-        **(bridge_at or {}))
+        service=service, **(bridge_at or {}))
     app.state.bridge = bridge
     add_bridge_routes(app, auth, bridge)
+
+    def prepare_cloud(media, job_type, params):
+        if TYPES.get(job_type) != ("audio" if job_type == "audio_restore" else media["kind"]):
+            raise JobError("The cloud cannot do this work.", "NOT_SUPPORTED")
+        if job_type == "video_restore" and db.one("SELECT 1 FROM scene_segments WHERE media_id=? AND (excluded OR settings IS NOT NULL) "
+                                                  "UNION SELECT 1 FROM video_frames WHERE media_id=?", media["id"], media["id"]):
+            raise JobError("Settings for single scenes and repaired frames are only possible on this PC.", "NOT_SUPPORTED")
+        try:
+            clean, _ = check_remote(job_type, params)
+        except ValidationError as e:
+            raise RequestValidationError(e.errors(include_context=False, include_url=False))
+        return ({"sound": clean["sound"]}, clean["sound"]) if job_type == "audio_restore" else (clean, clean)
+
+    remote = Cloud(db, queue, data, events.publish)
+    app.state.cloud = remote
+    add_cloud_routes(app, auth, remote, found, prepare_cloud, lambda facts: bridge.transfers.plan(PlanIn(**facts)))
 
     @app.websocket("/events")
     async def event_stream(ws: WebSocket):

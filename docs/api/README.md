@@ -56,6 +56,19 @@ Bukti pasangan: `HMAC-SHA256(PBKDF2-SHA256(kod, nonce telefon + nonce PC, 200 00
 
 Mencari PC: telefon menghantar `RESTOREAI-FIND-1` melalui UDP ke port 47653, PC menjawab dengan `id`, `name` dan `port`.
 
+## Cloud
+
+| Laluan | Kegunaan |
+|---|---|
+| `GET /cloud` · `POST /cloud/check` | Sambungan, had dan penggunaan |
+| `POST, DELETE /cloud/connection` | Sambung (`provider`, `form` dengan `address` dan `code`) dan putuskan |
+| `PUT /cloud/where` | `auto`, `here` atau `cloud` |
+| `POST /cloud/plan` | Anggaran bagi PC ini dan Cloud, tanpa menghantar fail |
+| `POST /cloud/jobs` | Mulakan kerja; `consent` mesti `true` |
+| `DELETE /cloud/data` | Padam semua data peranti ini pada pelayan |
+
+Pelayan menggunakan laluan Device Bridge di atas pada port yang sama. `GET /v1/pc` juga memberi `cloud` (had dan harga), dan `DELETE /v1/data` memadam semua data peranti.
+
 ## Kontrak fail projek
 
 `database/schemas/project.schema.json`, versi 1. Contoh: `tests/data/windows_project.json` dan `tests/data/android_project.json`. Ujian memastikan setiap aplikasi boleh membuka fail aplikasi yang lain.

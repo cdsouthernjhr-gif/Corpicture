@@ -9,7 +9,7 @@ import 'package:shared_ui/shared_ui.dart';
 import 'device.dart';
 import 'store.dart';
 
-const writtenBy = 'RestoreAI Studio for Android 0.5.0';
+const writtenBy = 'RestoreAI Studio for Android 0.6.0';
 
 const mediaTypes = {
   'photo': ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/heic', 'image/heif'],
@@ -169,7 +169,30 @@ class AppState extends ChangeNotifier {
     if (!_closed) super.notifyListeners(); // an answer of a PC can come later
   }
 
-  // Windows PCs
+  // Windows PCs and the cloud. Both are places this phone is paired with.
+
+  static bool isCloud(Json pc) => pc['cloud'] == true;
+  List<Json> get windowsPcs => pcs.where((pc) => !isCloud(pc)).toList();
+  Json? get cloud => pcs.where(isCloud).firstOrNull;
+  bool goesToCloud(String? id) => id != null && id == cloud?['id'];
+
+  /// The same problem has another way out for a server in the internet.
+  String _why(AppException e, String id) => e.code == 'PC_UNREACHABLE' && goesToCloud(id)
+      ? 'The cloud server does not answer. Check the internet connection.'
+      : e.message;
+
+  Future<String> deleteCloudData() async {
+    final id = cloud!['id'] as String;
+    for (final j in jobs.where((j) => j['device_id'] == id && !_over(j['status'])).toList()) {
+      await cancelJob(j);
+    }
+    try {
+      await device.deleteCloud(id);
+    } on AppException catch (e) {
+      throw AppException(_why(e, id), code: e.code);
+    }
+    return 'Everything of this phone was deleted there.';
+  }
 
   Future<void> askPc(String id) async {
     pcAbout.remove(id);
@@ -178,7 +201,7 @@ class AppState extends ChangeNotifier {
     try {
       about = await device.aboutPc(id);
     } on AppException catch (e) {
-      about = {'error': e.message};
+      about = {'error': _why(e, id)};
     }
     if (!pcs.any((pc) => pc['id'] == id)) return;
     pcAbout[id] = about;
@@ -205,7 +228,10 @@ class AppState extends ChangeNotifier {
     pcAbout.remove(pc['id']);
     if (where == pc['id']) await setWhere(automatic);
     notifyListeners();
-    return told ? null : 'Removed here. The PC could not be reached, so remove this phone there too.';
+    if (told) return null;
+    return isCloud(pc)
+        ? 'Disconnected here. The server could not be reached; it deletes the files by itself after its waiting time.'
+        : 'Removed here. The PC could not be reached, so remove this phone there too.';
   }
 
   Future<void> setWhere(String value) async {
@@ -247,7 +273,7 @@ class AppState extends ChangeNotifier {
             .planPc(pc['id'] as String, {...work.toPlan(), 'params': _forPc(type, params)})
             .then<Json>(
               (a) => a,
-              onError: (Object e) => <String, dynamic>{'error': e is AppException ? e.message : '$e'},
+              onError: (Object e) => <String, dynamic>{'error': e is AppException ? _why(e, pc['id'] as String) : '$e'},
             ),
     ]);
     return recommend([
@@ -266,8 +292,11 @@ class AppState extends ChangeNotifier {
         measured: rate?.$2,
         waiting: here,
       ),
-      for (final (i, pc) in pcs.indexed) judgePc(work, pc, answers[i]),
-      noCloud(),
+      for (final (i, pc) in pcs.indexed)
+        if (!isCloud(pc)) judgePc(work, pc, answers[i]),
+      for (final (i, pc) in pcs.indexed)
+        if (isCloud(pc)) judgeCloud(work, pc, answers[i]),
+      if (cloud == null) noCloud(),
     ]);
   }
 
@@ -395,6 +424,13 @@ class AppState extends ChangeNotifier {
       });
       _log('${job['type']} $status ${r['error_code'] ?? ''}');
       if (status == 'done') await _learn(job);
+      if (inCloud(job)) {
+        final stats = job['stats'] as Json?;
+        await store.noteCloud(job['id'] as int, {
+          'status': status == 'done' ? 'done' : 'deleted',
+          for (final k in ['seconds', 'cost', 'currency']) k: stats?[k],
+        });
+      }
       await device.forgetJob(name);
     } finally {
       _ending.remove(job['id']);
@@ -419,18 +455,22 @@ class AppState extends ChangeNotifier {
     return 'This device has ${fileSize(has)} of memory. This function may not work here; the Windows app has it too.';
   }
 
-  /// Starts work on one file, on this phone or on the PC with the id [pc].
-  Future<int> restore(Json media, String type, Json params, {String? pc}) async {
+  /// Starts work on one file, on this phone or on the PC with the id [pc]. For the cloud, [agreed] says that the user
+  /// allowed sending this file.
+  Future<int> restore(Json media, String type, Json params, {String? pc, bool agreed = false}) async {
+    if (goesToCloud(pc) && !agreed) throw _noConsent;
     if (type == 'audio_preview') {
       // Only the last preview of a recording is kept.
       for (final old in jobs.where((j) => j['type'] == type && j['media_id'] == media['id']).toList()) {
         await deleteJob(old);
       }
     }
-    final id = await store.addJob(media, type, params, pc: pc);
+    final id = await store.addJob(media, type, params, pc: pc, consent: goesToCloud(pc) ? now() : null);
     await _begin(id);
     return id;
   }
+
+  static final _noConsent = AppException('Agree to send this file to the cloud first.', code: 'CONSENT_MISSING');
 
   Future<void> _begin(int id) async {
     await _load();
@@ -453,13 +493,14 @@ class AppState extends ChangeNotifier {
     return sound != null && sound['noise'] != 'speech' ? null : modelFor(sound == null ? type : 'audio_restore');
   }
 
-  Future<void> _send(Json job) {
+  Future<void> _send(Json job) async {
     final type = job['type'] as String, params = job['params'] as Json;
     if (job['device_id'] != null) {
       final kind = type.split('_').first;
       return device.startJob(_name(job), {
         'type': 'pc_job',
         'pc': job['device_id'],
+        'consent': ?await store.consent(job['id'] as int),
         'kind': kind,
         'work': type,
         'source': job['source_path'],
@@ -490,7 +531,12 @@ class AppState extends ChangeNotifier {
   }
 
   /// Continues a paused job, or does a failed one again.
-  Future<void> resumeJob(Json job) async {
+  /// Work in the cloud that has ended needs a new [agreed]; a pause does not.
+  Future<void> resumeJob(Json job, {bool agreed = false}) async {
+    if (inCloud(job) && job['status'] != 'interrupted') {
+      if (!agreed) throw _noConsent;
+      await store.noteCloud(job['id'] as int, {'consent_at': now(), 'status': 'waiting'});
+    }
     await _send(job);
     await _set(job, {'status': 'queued', 'error': null, 'error_code': null, 'note': null, 'finished_at': null});
   }
@@ -511,6 +557,8 @@ class AppState extends ChangeNotifier {
     await _delete(Store.jobFiles(job).toList());
     await _load();
   }
+
+  static bool inCloud(Json job) => job['location'] == ProcessingLocation.cloud.id && job['device_id'] != null;
 
   static bool canPause(Json job) => job['type'] == 'photo_upscale' || job['device_id'] != null;
 

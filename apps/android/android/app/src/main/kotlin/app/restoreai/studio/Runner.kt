@@ -88,7 +88,11 @@ class Runner(private val context: Context, private val job: Job, private val sho
         } catch (e: Stopped) {
             end(if (e.why == Stopped.Why.PAUSED) "interrupted" else "cancelled")
         } catch (_: RemoteJob.Unreachable) {
-            job.note = "The PC cannot be reached. Open RestoreAI Studio there, use the same Wi-Fi, and continue."
+            job.note = if (cloud) {
+                "The cloud cannot be reached. Check the internet connection and continue."
+            } else {
+                "The PC cannot be reached. Open RestoreAI Studio there, use the same Wi-Fi, and continue."
+            }
             end("interrupted")
         } catch (e: JobError) {
             fail(e.code, e.message)
@@ -252,7 +256,10 @@ class Runner(private val context: Context, private val job: Job, private val sho
         return file.path
     }
 
-    // Work on a paired PC
+    // Work on a paired PC or cloud server
+
+    private val cloud get() = job.onPc && Pcs.isCloud(context, job.spec.getString("pc"))
+    private val there get() = if (cloud) "cloud" else "PC"
 
     private fun remote(): RemoteJob {
         val source = File(job.spec.getString("source"))
@@ -269,6 +276,7 @@ class Runner(private val context: Context, private val job: Job, private val sho
             },
             find = { Pcs.find(context, id) },
             space = ::needSpace,
+            there = there,
         )
     }
 
@@ -279,17 +287,17 @@ class Runner(private val context: Context, private val job: Job, private val sho
             val r = remote.run()
             val ending = File(r.name).extension.let { if (it.isEmpty()) "" else ".$it" }
             job.output = keepAs(r.file, File(r.name).nameWithoutExtension.take(90), ending)
-            job.stats = mapOf("seconds" to r.seconds) + if (job.spec.getString("kind") == "audio") drawing() else emptyMap()
+            job.stats = mapOf("seconds" to r.seconds, "cost" to r.cost, "currency" to r.currency) + if (job.spec.getString("kind") == "audio") drawing() else emptyMap()
             quietly(remote::saved)
         } catch (e: Stopped) {
-            val sending = job.note == "Checking the file" || job.note == "Sending to the PC"
+            val sending = job.note == "Checking the file" || job.note == "Sending to the $there"
             job.note = if (e.why == Stopped.Why.CANCELLED) {
                 quietly(remote::cancel)
                 null
             } else if (remote.pauseThere()) {
-                "Paused on the PC"
+                "Paused on the $there"
             } else {
-                "What the PC has begun goes on there. Continue to fetch the result.".takeUnless { sending }
+                "What the $there has begun goes on there. Continue to fetch the result.".takeUnless { sending }
             }
             throw e
         } catch (e: JobError) {

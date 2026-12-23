@@ -24,21 +24,26 @@ class BridgeIn(BaseModel):
 class Bridge:
     """Everything of the bridge that lives as long as the app."""
 
-    def __init__(self, db, queue, data, actions, publish, version, host="0.0.0.0", port=None):
+    def __init__(self, db, queue, data, actions, publish, version, host="0.0.0.0", port=None, service=None):
         self.db, self.where = db, {"host": host, **({} if port is None else {"port": port})}
         self.lock = threading.Lock()
         cert, key = identity.certificate(data / "bridge")
         self.fingerprint = identity.fingerprint(cert)
         changed = lambda: publish({"type": "bridge"})
         me = lambda: identity.load(db)
-        self.transfers = Transfers(db, queue, data, actions, lambda: me()["keep_files"], changed)
+        self.service = service
+        self.transfers = Transfers(db, queue, data, actions, lambda: not service and me()["keep_files"], changed, service)
         self.pairing = Pairing(db, me, self.fingerprint, changed)
-        self.server = BridgeServer(create_bridge(self.pairing, self.transfers, me, version), cert, key,
-                                   lambda: {"id": me()["id"], "name": me()["name"]})
+        self.server = BridgeServer(create_bridge(self.pairing, self.transfers, me, version, service), cert, key,
+                                   None if service else lambda: {"id": me()["id"], "name": me()["name"]})
+        if service:
+            identity.save(db, enabled=True, name=service.config.name)
         self.error = None
 
     def start(self):
         self.transfers.start()
+        if self.service:
+            self.service.start(self.transfers)
         if identity.load(self.db)["enabled"]:
             try:
                 self.switch(True)
@@ -55,6 +60,8 @@ class Bridge:
                 self.server.stop()
 
     def stop(self):
+        if self.service:
+            self.service.stop()
         self.switch(False)
         self.transfers.stop()
 

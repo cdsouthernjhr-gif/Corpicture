@@ -78,7 +78,8 @@ class Transfers:
     """actions has the functions of the local API that this needs; everything a phone starts goes through them.
     Slow steps (checking large files, reading them for the first time) run one after another in the background."""
 
-    def __init__(self, db, queue, data, actions, keep, changed):
+    def __init__(self, db, queue, data, actions, keep, changed, service=None):
+        self.service = service  # the limits of a cloud server
         self.db, self.queue, self.actions, self.keep, self.changed = db, queue, actions, keep, changed
         self.root = Path(data) / "received"
         self.locks, self.lock = {}, threading.Lock()
@@ -150,7 +151,8 @@ class Transfers:
         """What this work would mean for the PC right now. Nothing is started."""
         out = {"problem": None, "code": None, "seconds": None, "basis": None, "ram_bytes": None, "disk_free_bytes": self.free(),
                "ram_free_bytes": psutil.virtual_memory().available, "cpu_percent": psutil.cpu_percent(0.3),
-               "waiting": self.db.one("SELECT COUNT(*) AS n FROM restoration_jobs WHERE status IN ('queued','running')")["n"]}
+               "waiting": self.db.one("SELECT COUNT(*) AS n FROM restoration_jobs WHERE status IN ('queued','running') "
+                                      "AND location<>'CLOUD'")["n"]}
         try:
             _, params = self._allowed(body, body.ending)
             facts = body.model_dump(include={"width", "height", "seconds", "frames"})
@@ -160,6 +162,9 @@ class Transfers:
                 out["ram_bytes"] = need
                 self.queue.check_memory(need)
             out["seconds"], out["basis"] = forecast.seconds(self.db, self.queue.hardware, body.type, facts, params)
+            if self.service:
+                out |= {"cost": self.service.cost(out["seconds"]), "currency": self.service.config.currency}
+                self.service.allow(out["seconds"])
         except JobError as e:
             out |= {"problem": str(e), "code": e.code}
         return out
@@ -175,6 +180,8 @@ class Transfers:
             if row["job_id"] and row["status"] == "working":
                 self.queue.resume(row["job_id"])
             return self.state(device, body.key)
+        if self.service:
+            self.service.allow(None)
         name = safe_name(body.name)
         params, _ = self._allowed(body, Path(name).suffix)
         self.db.execute("INSERT INTO bridge_jobs (device_id, device_name, job_key, name, kind, type, params, size_bytes, sha256, status, "
@@ -238,6 +245,8 @@ class Transfers:
                 began, ended = (datetime.fromisoformat(job[k]) for k in ("started_at", "finished_at"))
                 out |= {"result": {"name": path.name, "size": row["result_bytes"], "sha256": row["result_sha256"]},
                         "seconds": (ended - began).total_seconds()}
+                if self.service:
+                    out |= {"cost": self.service.cost(out["seconds"]), "currency": self.service.config.currency}
             else:
                 out["status"] = "running"
                 self._later(row["id"])

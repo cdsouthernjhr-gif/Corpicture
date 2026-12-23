@@ -252,14 +252,6 @@ class _BridgePageState extends State<BridgePage> {
   }
 }
 
-/// A date and time as the clock of this PC shows it.
-String localTime(Object? utc) {
-  final t = DateTime.tryParse('$utc')?.toLocal();
-  if (t == null) return 'never';
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
-}
-
 /// Dark dots on white, with the empty border that cameras need, whatever the colors of the app are.
 class QrCode extends StatelessWidget {
   const QrCode(this.rows, {super.key, required this.size});

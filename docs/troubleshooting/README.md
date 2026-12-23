@@ -26,3 +26,13 @@ Setiap ralat dalam aplikasi menyatakan punca dan cara membaikinya. Log: **Settin
 | "The code is wrong" | Kod lama atau tersalah taip. Buat kod baharu pada PC |
 | "This phone is not paired with the PC" | Telefon telah dibuang pada PC. Buang PC itu pada telefon dan pasangkan semula |
 | Kerja telefon berhenti apabila PC tidur | Matikan mod tidur semasa video panjang diproses. Kerja boleh disambung selepas PC hidup semula |
+
+## Cloud
+
+| Masalah | Semak |
+|---|---|
+| *The cloud server does not answer* | Pelayan hidup (`docker ps`), port TCP 47653 dibuka dalam firewall penyedia, dan alamat betul |
+| Kod ditolak | Kod berlaku sekali dan tamat selepas 5 minit. Minta kod baharu dengan `pair` |
+| Pelayan bukan lagi pelayan yang sama | Data pelayan telah dipasang semula. Putuskan sambungan dan sambung semula dengan kod baharu |
+| Had bulanan habis | Tunggu bulan berikutnya, ubah `minutes_per_month`, atau proses pada peranti anda |
+| Model tiada | Pasang pada pelayan dengan `install` |

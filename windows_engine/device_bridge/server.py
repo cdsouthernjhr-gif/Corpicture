@@ -24,7 +24,7 @@ log = logging.getLogger("restoreai.bridge")
 PORT = 47653  # the port for finding the PC, and the first choice for the connection
 QUESTION = b"RESTOREAI-FIND-1"
 STATUS = {"NOT_PAIRED": 403, "NOT_FOUND": 404, "BUSY": 409, "FILE_TOO_LARGE": 413, "PAIRING_CLOSED": 403, "PAIRING_FAILED": 403,
-          "UNSUPPORTED_FILE": 415, "INSUFFICIENT_STORAGE": 507, "INVALID_INPUT": 422}
+          "UNSUPPORTED_FILE": 415, "INSUFFICIENT_STORAGE": 507, "QUOTA_EXCEEDED": 429, "INVALID_INPUT": 422}
 
 
 class PairIn(BaseModel):
@@ -60,8 +60,15 @@ def addresses():
     return sorted(found, key=lambda a: (a != first, a))[:6]
 
 
-def create_bridge(pairing, transfers, identity, version):
+def create_bridge(pairing, transfers, identity, version, service=None):
+    """service: the limits and rules of a cloud server; None on a PC at home."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    def said(text):
+        """The same rules speak of the cloud there."""
+        return text if not service else (text.replace("Press 'Pair a phone' on the PC", "Give the command 'pair' on the server")
+                                         .replace("new code on the PC", "new code on the server").replace(" for a phone", "").replace("on the PC", "in the cloud").replace("he PC", "he cloud")
+                                         .replace("This phone", "This device").replace("he phone", "he device"))
 
     async def read(request, limit):
         data = bytearray()
@@ -83,13 +90,13 @@ def create_bridge(pairing, transfers, identity, version):
 
     @app.middleware("http")
     async def only_local(request: Request, call_next):
-        if not request.client or not local(request.client.host):
+        if not request.client or not service and not local(request.client.host):
             return Response(status_code=403)
         return await call_next(request)
 
     @app.exception_handler(JobError)
     async def job_error(_, e):
-        return JSONResponse({"detail": str(e), **explain(e.code)}, STATUS.get(e.code, 400))
+        return JSONResponse({"detail": said(str(e)), **explain(e.code)}, STATUS.get(e.code, 400))
 
     @app.exception_handler(ValidationError)
     async def invalid(_, e):
@@ -103,12 +110,12 @@ def create_bridge(pairing, transfers, identity, version):
     @app.exception_handler(Exception)
     async def unexpected(request, e):
         log.error("%s %s", request.method, request.scope["route"].path if "route" in request.scope else "?", exc_info=e)
-        return JSONResponse({"detail": f"Unexpected error on the PC ({type(e).__name__}).", **explain("PROCESSING_FAILED")}, 500)
+        return JSONResponse({"detail": said(f"Unexpected error on the PC ({type(e).__name__})."), **explain("PROCESSING_FAILED")}, 500)
 
     @app.post("/v1/pair")
     async def pair(request: Request):
         body = await parsed(request, PairIn)
-        return await run_in_threadpool(pairing.start, body.id, body.name, body.nonce)
+        return {**await run_in_threadpool(pairing.start, body.id, body.name, body.nonce), "cloud": bool(service)}
 
     @app.post("/v1/pair/{session}")
     async def finish_pairing(session: str, request: Request):
@@ -120,20 +127,29 @@ def create_bridge(pairing, transfers, identity, version):
         await phone(request)
         me = identity()
         return {"id": me["id"], "name": me["name"], "version": version,
-                "functions": await run_in_threadpool(transfers.functions), "free_bytes": transfers.free()}
+                "functions": await run_in_threadpool(transfers.functions), "free_bytes": transfers.free(),
+                "cloud": await run_in_threadpool(service.account) if service else None}
 
     @app.delete("/v1/pc")
     async def leave(request: Request):
         """The phone removes this PC."""
         device = await phone(request)
         await run_in_threadpool(pairing.remove, device["id"])
-        await run_in_threadpool(transfers.forget_device, device["id"])
+        await run_in_threadpool(service.forget if service else transfers.forget_device, device["id"])
         return {}
+
+    if service:
+        @app.delete("/v1/data")
+        async def delete_all(request: Request):
+            """Everything of this device: files, results, jobs and their names."""
+            await run_in_threadpool(service.forget, (await phone(request))["id"])
+            return {}
 
     @app.post("/v1/plan")
     async def plan(request: Request):
         await phone(request)
-        return await run_in_threadpool(transfers.plan, await parsed(request, PlanIn, 4 << 20))
+        out = await run_in_threadpool(transfers.plan, await parsed(request, PlanIn, 4 << 20))
+        return {**out, "problem": out["problem"] and said(out["problem"])}
 
     @app.post("/v1/jobs")
     async def create(request: Request):
@@ -142,7 +158,8 @@ def create_bridge(pairing, transfers, identity, version):
 
     @app.get("/v1/jobs/{key}")
     async def state(key: str, request: Request):
-        return await run_in_threadpool(transfers.state, await phone(request), key)
+        out = await run_in_threadpool(transfers.state, await phone(request), key)
+        return {**out, "error": out["error"] and said(out["error"])}
 
     @app.put("/v1/jobs/{key}/data")
     async def data(key: str, offset: int, request: Request):
@@ -199,7 +216,8 @@ class BridgeServer:
         if not self.server.started:
             self.stop()
             raise JobError("The Device Bridge could not start. The log file has the details.", "PROCESSING_FAILED")
-        self._answer_searches(host)
+        if self.answer:
+            self._answer_searches(host)
 
     def _answer_searches(self, host):
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

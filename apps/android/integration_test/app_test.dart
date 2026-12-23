@@ -16,6 +16,9 @@ import 'samples.dart';
 /// Port and token of a real Windows backend next to the emulator, see tests/bridge_pc.sh.
 const _pc = String.fromEnvironment('BRIDGE');
 
+/// Port of a real cloud server next to the emulator, and of the door that gives its code.
+const _cloud = String.fromEnvironment('CLOUD');
+
 /// Runs on a device or emulator, with the real Android code, database and files.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -241,7 +244,9 @@ void main() {
         'router: ${[plan.best, ...plan.others].map((p) => '${p?.name} ${p?.score} ${p?.seconds} ${p?.measured} ${p?.blocked}')}',
       );
       final phone = [?plan.best, ...plan.others].firstWhere((p) => p.location == ProcessingLocation.localAndroid);
-      expect((phone.measured, phone.seconds! > 0), ('test', true));
+      expect((phone.measured, phone.seconds! > 0), ('history', true)); // from the photo test above
+      final tile = s.modelFor('photo_upscale')['android'] as Json;
+      expect(await s.device.speedTest('packages/restoreai_models/${tile['asset']}'), greaterThan(0));
       expect([?plan.best, ...plan.others].firstWhere((p) => p.pc == here).blocked, null);
       plan = await s.plan(photo, 'photo_face', {'strength': 0.8}); // the PC of this test has no model for faces
       expect(plan.best, null);
@@ -296,6 +301,49 @@ void main() {
       expect(await s.removePc(pc), null);
       expect(s.pcs, isEmpty);
       await s.deleteProject(id);
+      await s.close();
+    });
+  });
+
+  testWidgets('work is done on a cloud server', skip: _cloud.isEmpty, timeout: const Timeout(Duration(minutes: 5)), (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final s = newAppState();
+      await s.start();
+      expect(s.cloud, null);
+      final [port, door] = _cloud.split(' ');
+      final client = HttpClient();
+      final answer = await (await client.getUrl(Uri.parse('http://10.0.2.2:$door/pair'))).close();
+      final code = RegExp('Code: +([A-Z0-9]+)').firstMatch(await utf8.decodeStream(answer))![1]!;
+      client.close();
+      final found = await s.device.pairBegin(host: '10.0.2.2', port: int.parse(port));
+      expect(found['cloud'], true);
+      await s.pair(code: code);
+      final id = s.cloud!['id'] as String;
+      await s.askPc(id);
+      expect((s.pcAbout[id]!['cloud'] as Json)['currency'], 'USD');
+
+      final project = await s.createProject('In the cloud');
+      final photo = await _add(s, project, 'photo', 'portrait.jpg', 'image/jpeg', turnedPhoto);
+      final plan = await s.plan(photo, 'photo_upscale', {'scale': 2});
+      expect(plan.best!.location, ProcessingLocation.localAndroid);
+      expect(plan.others.single.blocked, null);
+      // Android refuses it too when the user has not agreed.
+      await expectLater(s.restore(photo, 'photo_upscale', {'scale': 2}, pc: id), throwsA(isA<AppException>()));
+      await expectLater(
+        s.device.startJob('job-x', {'type': 'pc_job', 'pc': id, 'kind': 'photo', 'work': 'photo_edit'}),
+        throwsA(isA<AppException>().having((e) => e.code, 'code', 'CONSENT_MISSING')),
+      );
+      final job = await _done(s, await s.restore(photo, 'photo_upscale', {'scale': 2}, pc: id, agreed: true));
+      debugPrint('upscale in the cloud: ${job['stats']}');
+      expect((job['location'], (job['stats'] as Json)['cost'] != null), ('CLOUD', true));
+      final large = await _look(job['output_path'] as String);
+      expect((large.width, large.height), (512, 640));
+      expect(await s.deleteCloudData(), contains('deleted'));
+      expect(await s.removePc(s.cloud!), null);
+      expect(s.cloud, null);
+      await s.deleteProject(project);
       await s.close();
     });
   });

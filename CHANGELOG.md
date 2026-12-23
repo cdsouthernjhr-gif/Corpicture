@@ -1,5 +1,13 @@
 # Perubahan
 
+## 0.4.0 (belum dikeluarkan)
+
+- **Cloud pilihan:** sambungkan pelayan yang anda sewa atau miliki. Aplikasi tidak menyediakan pelayan dan tidak mengutip bayaran. [Panduan](docs/cloud/README.md)
+- Persetujuan bagi setiap fail, dengan saiz, pelayan, anggaran masa dan kos, had bulanan dan tempoh simpanan. Fail dipadam pada pelayan selepas hasil diterima.
+- Cloud dicadangkan hanya apabila peranti anda sendiri tidak dapat melakukan kerja itu.
+- Windows: cadangan tempat kerja dengan sebabnya, apabila pelayan disambungkan. Kerja Cloud menunggu dalam barisan apabila internet terputus.
+- Muat turun model yang gagal pada Android kini menyebut puncanya.
+
 ## 0.3.0 (belum dikeluarkan)
 
 - **Smart Processing Router:** sebelum setiap kerja, telefon membandingkan dirinya dengan PC yang dipasangkan, mencadangkan satu tempat dan menerangkan sebabnya, dengan masa, storan dan memori. Anda boleh memilih tempat lain, atau menetapkan satu tempat untuk semua kerja dalam Settings.

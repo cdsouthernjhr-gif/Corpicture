@@ -579,7 +579,7 @@ class DevicesPage extends StatelessWidget {
                   ),
           ),
           PcSection(state),
-          const Section(title: 'Cloud', child: Text('Not available. Your files are never sent to the internet.')),
+          CloudSection(state),
         ],
       ),
     );
@@ -639,7 +639,7 @@ class _SettingsPageState extends State<SettingsPage> {
               WherePicker(widget.state),
               Text(
                 'Work on this phone goes on when you leave the app, and pauses when the battery is low or the storage is '
-                'full. The cloud is not available.',
+                'full. A file goes to the cloud only after you agreed to it, each time.',
                 style: mutedText(context),
               ),
             ],
@@ -650,7 +650,8 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Text(
             'Your files stay on this device. The app has no account, and Android does not back up its files to the '
             'cloud. The internet is used only to download an AI model when you ask for it. Files go to a Windows PC only '
-            'when you paired it and chose it for the work, or agreed to the recommendation.',
+            'when you paired it and chose it for the work, or agreed to the recommendation. A cloud server gets a file only '
+            'when you connected it yourself and agreed for that file.',
           ),
         ),
         Section(
@@ -658,7 +659,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('RestoreAI Studio for Android 0.5.0'),
+              const Text('RestoreAI Studio for Android 0.6.0'),
               TextButton(
                 onPressed: () => showLicensePage(context: context),
                 child: const Text('Licenses'),

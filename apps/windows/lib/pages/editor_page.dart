@@ -310,7 +310,10 @@ class _PhotoEditorPageState extends State<PhotoEditorPage> {
                   TextButton(onPressed: () => _set(EditHistory.plain), child: const Text('Start over')),
                 FilledButton(
                   onPressed: history.changed && !waiting
-                      ? () => attempt(context, () => s.startJob('photo_edit', history.now))
+                      ? () => startWork(context, s, s.mediaId!, 'photo_edit', history.now, () async {
+                          await s.startJob('photo_edit', history.now);
+                          return null;
+                        })
                       : null,
                   child: const Text('Save as a new photo'),
                 ),

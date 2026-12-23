@@ -13,7 +13,7 @@
 | 6 | AI pada Android | IN PROGRESS |
 | 7 | Device Bridge | IN PROGRESS |
 | 8 | Smart Processing Router | IN PROGRESS |
-| 9 | Cloud Adapter | NOT STARTED; memerlukan keputusan anda tentang pelayan dan kos |
+| 9 | Cloud Adapter | TESTED dengan proses pelayan sebenar pada mesin yang sama. Belum pernah dengan pelayan di internet |
 | 10 | Pemasang, tandatangan dan keluaran | NOT STARTED |
 
 ## Modul
@@ -34,12 +34,13 @@
 | Android: projek, media, fakta peranti | VERIFIED | Emulator Android 14 (x86_64). Pemilih fail sistem dan telefon sebenar belum diuji |
 | Device Bridge: pasangan, token, penghantaran bersambung, kerja jauh | IN PROGRESS | – |
 | Smart Processing Router | IN PROGRESS | – |
-| Cloud | NOT STARTED | – |
+| Cloud: penyedia, persetujuan, barisan, had, anggaran kos, pemadaman | TESTED | Linux, dengan proses pelayan sebenar. Pelayan di internet belum diuji |
+| Cloud: penyegerakan projek, pengedaran model, bil | NOT STARTED | – |
 
 ## Syarat siap bagi phase seterusnya
 
 - **6 Android:** pembesaran foto dengan ONNX Runtime di latar belakang, berhenti apabila panas atau bateri rendah, diukur pada telefon sebenar.
 - **7 Device Bridge:** pasangan QR, sambung semula selepas Wi-Fi terputus, token dibatalkan berhenti serta-merta.
 - **8 Router:** setiap cadangan mempunyai sebab yang boleh dibaca dan boleh ditukar.
-- **9 Cloud:** hanya selepas ada pelayan sebenar.
+- **9 Cloud:** VERIFIED hanya selepas diuji pada pelayan sebenar di internet yang anda pilih.
 - **10 Keluaran:** pemasang Windows, APK dan AAB dengan kunci anda sendiri.

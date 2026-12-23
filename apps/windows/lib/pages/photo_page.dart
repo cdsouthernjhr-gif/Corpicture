@@ -123,7 +123,10 @@ class _PhotoPageState extends State<PhotoPage> {
   };
 
   Future<void> _start(String type, Json params) async {
-    await attempt(context, () => s.startJob(type, params));
+    await startWork(context, s, s.mediaId!, type, params, () async {
+      await s.startJob(type, params);
+      return null;
+    });
     if (mounted) setState(() => marking = false);
   }
 

@@ -320,11 +320,19 @@ class _AudioPageState extends State<AudioPage> {
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
-                  onPressed: () => attempt(context, () async {
-                    await s.restoreSound();
-                    setState(() => whole = null);
-                    return null;
-                  }),
+                  onPressed: () => startWork(
+                    context,
+                    s,
+                    s.soundId!,
+                    'audio_restore',
+                    s.sound!.options,
+                    folder: s.sound!.folder,
+                    () async {
+                      await s.restoreSound();
+                      setState(() => whole = null);
+                      return null;
+                    },
+                  ),
                   child: const Text('Restore recording'),
                 ),
                 const SizedBox(height: 8),

@@ -32,11 +32,11 @@ class Download(private val context: Context, private val job: Job, private val w
             val before = part.length()
             try {
                 fetch(url, part, size)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
                 // A lost connection: go on where it stopped, but not for ever.
                 tries = if (part.length() > before) 0 else tries + 1
                 if (tries >= 4) {
-                    throw JobError("DOWNLOAD_FAILED", "The model could not be downloaded. Check the internet connection and try again.")
+                    throw JobError("DOWNLOAD_FAILED", "The model could not be downloaded. Check the internet connection and try again. (${e.message?.takeIf { it.startsWith("HTTP ") } ?: e.javaClass.simpleName})")
                 }
                 repeat(2 * tries + 1) {
                     work.check()
