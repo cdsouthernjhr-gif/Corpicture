@@ -398,7 +398,7 @@ def main():
         cpu = next(line.split(":")[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name"))
     except (OSError, StopIteration):
         pass
-    head = {"system": f"{platform.system()} {platform.release()}", "cpu": cpu, "cores": os.cpu_count(), "ram_gb": round(psutil.virtual_memory().total / 1024**3)}
+    head = {"system": platform.platform(), "cpu": cpu, "cores": os.cpu_count(), "ram_gb": round(psutil.virtual_memory().total / 1024**3)}
     (a.out / "results.json").write_text(json.dumps({"machine": head, "results": t.rows}, indent=1))
     print("MACHINE", json.dumps(head))
     bad = [r["name"] for r in t.rows if not r["ok"]]

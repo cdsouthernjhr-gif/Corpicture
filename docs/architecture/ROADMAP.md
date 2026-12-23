@@ -14,7 +14,7 @@
 | 7 | Device Bridge | VERIFIED antara emulator Android 14 dan enjin Windows yang berjalan pada Linux; Wi-Fi dan PC sebenar belum diuji |
 | 8 | Smart Processing Router | VERIFIED dalam emulator Android 14 |
 | 9 | Cloud Adapter | TESTED dengan pelayan sebenar dalam proses dan kontena, dari Linux dan emulator Android 14. Belum pernah dengan pelayan di internet |
-| 10 | Pemasang, tandatangan dan keluaran | NOT STARTED |
+| 10 | Ujian dan keluaran | Pemasang VERIFIED dalam CI Windows; APK dan AAB bertandatangan IN PROGRESS. Keluaran pertama menunggu kunci Android anda dan ujian pada PC serta telefon anda. [Laporan](../testing/README.md) |
 
 ## Modul
 
@@ -44,4 +44,4 @@
 - **7 Device Bridge:** pasangan QR, sambung semula selepas Wi-Fi terputus, token dibatalkan berhenti serta-merta.
 - **8 Router:** setiap cadangan mempunyai sebab yang boleh dibaca dan boleh ditukar.
 - **9 Cloud:** VERIFIED hanya selepas diuji pada pelayan sebenar di internet yang anda pilih.
-- **10 Keluaran:** pemasang Windows, APK dan AAB dengan kunci anda sendiri.
+- **10 Keluaran:** APK dan AAB dengan kunci anda sendiri, dan ujian pada PC dan telefon sebenar.

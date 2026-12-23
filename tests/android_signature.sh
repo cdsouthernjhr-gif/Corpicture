@@ -7,10 +7,10 @@ value() { sed -n "s/^$1=//p" $props; }
 key=$(KEYPASS=$(value storePassword) keytool -list -v -keystore "$(value storeFile)" -storepass:env KEYPASS -alias restoreai | sed -n 's/.*SHA256: //p' | tr -d ': \r' | tr A-F a-f)
 [ ${#key} = 64 ]
 signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-for f in dist/android/*.apk; do
-  "$signer" verify --print-certs "$f" | grep -q "SHA-256 digest: $key" || { echo "$f has another signature."; exit 1; }
-done
-for f in dist/android/*.aab; do
-  keytool -printcert -jarfile "$f" | tr -d ': ' | tr A-F a-f | grep -q "$key" || { echo "$f has another signature."; exit 1; }
+for f in dist/android/*; do
+  # Read everything first: a closed pipe would look like a failure.
+  if [[ $f == *.apk ]]; then said=$("$signer" verify --print-certs "$f"); else said=$(keytool -printcert -jarfile "$f"); fi
+  plain=$(tr -d ': ' <<<"$said" | tr A-F a-f)
+  [[ $plain == *"$key"* ]] || { echo "$f has another signature: $said"; exit 1; }
 done
 echo "$(ls dist/android | wc -l) files have the right signature."
