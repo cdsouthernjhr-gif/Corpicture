@@ -84,9 +84,12 @@
       "providers": [
         "CPUExecutionProvider"
       ],
-      "peak_ram_mb_measured": null,
-      "status": "not_tested",
-      "notes": "Needs user consent to download."
+      "peak_ram_mb_measured": {
+        "512x512": 880
+      },
+      "status": "tested_cpu",
+      "notes": "Quantized. 3.1-3.3 s per 512x512 region on 4 threads. Opset 21, above the opset 20 that DirectML supports: treat as CPU only. Good on scratches, blurry on large holes. Not installed; needs user consent.",
+      "session_options": "defaults"
     },
     {
       "id": "lama-carve-fp32",
@@ -122,9 +125,13 @@
       "providers": [
         "CPUExecutionProvider"
       ],
-      "peak_ram_mb_measured": null,
-      "status": "not_tested",
-      "notes": "Third-party ONNX export. fp16 may be slow on CPU."
+      "peak_ram_mb_measured": {
+        "512x512": 1497,
+        "512x512_default_options": 3361
+      },
+      "status": "tested_cpu",
+      "notes": "Third-party ONNX export. 1.6-1.8 s per image on 4 threads, any image size (only colour is low resolution). Colours can be wrong or uneven. Not installed; needs user consent.",
+      "session_options": "enable_cpu_mem_arena=False, graph_optimization_level=ORT_ENABLE_EXTENDED"
     },
     {
       "id": "gfpgan-1.4",
@@ -143,7 +150,8 @@
       ],
       "peak_ram_mb_measured": null,
       "status": "not_tested",
-      "notes": "Includes StyleGAN2 (NVIDIA) and DFDNet (CC BY-NC-SA) parts."
+      "notes": "Includes StyleGAN2 (NVIDIA) and DFDNet (CC BY-NC-SA) parts.",
+      "personal_use": "yes"
     },
     {
       "id": "codeformer",
@@ -162,7 +170,9 @@
       ],
       "peak_ram_mb_measured": null,
       "status": "not_tested",
-      "notes": "Non-commercial use only."
+      "notes": "Non-commercial use only.",
+      "personal_use": "yes"
     }
-  ]
+  ],
+  "project_use": "Personal, non-commercial (stated by the owner 2026-12-23). Model files that forbid commercial use must not be added to this public repository."
 }

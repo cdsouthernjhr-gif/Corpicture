@@ -47,13 +47,15 @@ Sumber: [DirectML README](https://github.com/microsoft/DirectML), [Windows ML ex
 
 Butiran penuh (saiz, checksum, lesen, sumber) ada dalam `models/manifest.json`.
 
+Projek ini untuk **kegunaan sendiri (bukan komersial)**, jadi semua lesen di bawah membenarkan penggunaannya. Berat model yang melarang kegunaan komersial tidak boleh dimasukkan ke repositori awam ini.
+
 | Fungsi | Model | Saiz | Lesen komersial | Status |
 |---|---|---|---|---|
 | Upscale + pembersihan | Real-ESRGAN general x4v3 | 5 MB | Ya (BSD-3) | **Diuji pada CPU** (Linux dan Windows) |
 | Upscale kualiti | Real-ESRGAN x4plus | 67 MB | Ya (BSD-3) | Kos diukur; berat sebenar belum diuji |
 | Bunyi latar pertuturan | DeepFilterNet3 | 8 MB | Ya (MIT/Apache) | Dimuatkan pada CPU; belum diuji pada audio |
-| Calar, koyak, buang objek | LaMa (OpenCV) | 93 MB | Sahkan lesen berat | Belum diuji |
-| Pewarnaan | DDColor tiny | 135 MB | Ya (Apache-2.0) | Belum diuji |
+| Calar, koyak, buang objek | LaMa (OpenCV) | 93 MB | Sahkan lesen berat | **Diuji pada CPU** (Linux) |
+| Pewarnaan | DDColor tiny | 135 MB | Ya (Apache-2.0) | **Diuji pada CPU** (Linux) |
 | Wajah | GFPGAN 1.4 | 349 MB | Perlu semakan undang-undang | Belum diuji |
 | Wajah | CodeFormer | 377 MB | **Tidak** | Belum diuji |
 
@@ -72,6 +74,32 @@ CPU Xeon 2.3 GHz, 4 thread, dalam kontena Linux. **Ini bukan PC anda.** RAM iala
 | x4plus | 192 | 4.14 s | 951 MB |
 | x4plus | 256 | 8.99 s | 2036 MB |
 
+| LaMa (OpenCV) | 512 | 3.1–3.3 s | 880 MB |
+| DDColor tiny, tetapan lalai | seluruh foto | 1.5–1.6 s | 3361 MB |
+| DDColor tiny, tetapan jimat memori | seluruh foto | 1.6–1.8 s | 1497 MB |
+
+Tetapan jimat memori mengubah hasil DDColor paling banyak 1/255. Ia menaikkan RAM LaMa kepada 1291 MB, jadi LaMa kekal dengan tetapan lalai.
+
+### Kualiti diukur
+
+Foto ujian dirosakkan atau dijadikan hitam putih, kemudian dibandingkan dengan yang asal.
+
+| Ujian LaMa | AI | OpenCV biasa |
+|---|---|---|
+| 14 calar (PSNR dalam kawasan rosak) | 24.6 dB | 21.5 dB |
+| Lubang besar 140×250 piksel | 14.3 dB | 12.7 dB |
+
+| Ujian DDColor (ralat warna, rendah lebih baik) | AI | Kekal hitam putih |
+|---|---|---|
+| Cawan kopi | 13.3 | 43.0 |
+| Roket malam | 9.3 | 18.3 |
+| Kucing | 18.3 | 22.9 |
+| Potret angkasawan | **28.0** | 20.6 |
+
+Pada potret, sut jingga menjadi ungu kelabu dengan tompok merah jambu, dan latar kelabu menjadi biru. Pembetulan warna manual dan kawalan keamatan memang diperlukan.
+
+Ulang ujian dengan `tools/benchmark_photo_models.py`.
+
 Pada Windows (CI, AMD EPYC, 2 teras), general x4v3 mengambil 0.96 s bagi tile 256.
 
 Unjuran daripada angka di atas, dengan tile bertindih 32 piksel:
@@ -87,7 +115,7 @@ Unjuran daripada angka di atas, dengan tile bertindih 32 piksel:
 |---|---|
 | Windows dan program lain | 4–6 GB (anggaran) |
 | Aplikasi Flutter + backend | 0.5–1 GB (anggaran) |
-| Satu model AI aktif | 0.1–1 GB (diukur untuk Real-ESRGAN); model lain belum diukur |
+| Satu model AI aktif | 0.1–1.5 GB (diukur; model wajah belum diukur) |
 | Penimbal imej/video | 0.5–1 GB (anggaran) |
 | **Had kerja AI** | **4 GB lalai, 6 GB maksimum** |
 
@@ -110,7 +138,9 @@ Bingkai PNG 1080p kira-kira 3 MB, jadi seminit video ~4.5 GB. Video mesti dipros
 2. **Real-ESRGAN boleh mengubah wajah.** Dalam ujian, wajah kecil (foto 128×128) kelihatan berbeza daripada asal. UI mesti memberi amaran dan membenarkan wajah dikecualikan.
 3. **Skor ujian:** pada foto yang sama PSNR ialah 23.4 dB berbanding 25.4 dB bagi bicubic; imej lebih tajam tetapi kurang setia. Satu foto sahaja, jadi ini bukan penilaian kualiti penuh.
 4. **DeepFilterNet3 untuk pertuturan**, bukan muzik.
-5. **DirectML belum pernah lulus di sini**, kerana tiada Intel GPU untuk diuji. Fallback ke CPU telah disahkan pada Windows.
+5. **LaMa (OpenCV) dirancang untuk CPU sahaja.** Ia guna opset 21; DirectML menyokong sehingga opset 20.
+6. **LaMa menerima 512×512 sahaja.** Foto besar perlu dipotong di sekitar kerosakan. Kawasan hilang yang besar menjadi kabur dan bukan butiran asal.
+7. **DirectML belum pernah lulus di sini**, kerana tiada Intel GPU untuk diuji. Fallback ke CPU telah disahkan pada Windows.
 
 ## Konfigurasi cadangan (sementara, menunggu audit)
 
