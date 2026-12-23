@@ -170,9 +170,9 @@ Pekerja AI berjalan dalam proses sendiri: jika pemacu GPU ranap, aplikasi kekal 
 ## Peta jalan
 
 - [x] 0: alat audit, ujian inferens, manifest model, CI Windows
-- [ ] 0: **audit PC sebenar** ← halangan semasa
-- [ ] 1a: FastAPI, SQLite, baris gilir, storan sementara, pemulihan kerja terganggu
-- [ ] 1b: aplikasi Flutter Windows: Dashboard, Hardware Monitor, Queue, Settings
+- [ ] 0: **audit PC sebenar** (kini boleh dibuat dari halaman Hardware Monitor)
+- [x] 1a: FastAPI, SQLite, baris gilir, storan sementara, pemulihan kerja terganggu
+- [x] 1b: aplikasi Flutter Windows: Dashboard, Hardware Monitor, Queue, Settings
 - [ ] 2: foto: upscale, kemudian LaMa, DDColor, wajah
 - [ ] 3: video: babak, bingkai, pembinaan semula
 - [ ] 4: audio
