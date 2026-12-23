@@ -225,6 +225,11 @@ void main() {
   test('the app has every migration of the engine', () {
     final names = Directory('../../database/migrations').listSync().map((f) => p.basename(f.path)).toList()..sort();
     expect(migrationFiles, names);
+    // Each must also be packed into the app, or it cannot start on a phone.
+    final packed = [
+      for (final f in ['pubspec.yaml', '../../database/pubspec.yaml']) File(f).readAsStringSync(),
+    ].join();
+    expect(names.where((n) => !packed.contains(n)), isEmpty);
   });
 
   test('projects and media are kept after a restart, and only copies are deleted', () async {

@@ -13,3 +13,4 @@ flutter:
     - migrations/0002_video.sql
     - migrations/0003_portable_projects.sql
     - migrations/0004_device_bridge.sql
+    - migrations/0005_cloud.sql
