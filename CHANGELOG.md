@@ -1,6 +1,6 @@
 # Perubahan
 
-## 0.9.0 (belum dikeluarkan)
+## 0.9.0 (23 Disember 2026)
 
 - **Pemasang Windows:** pasang tanpa hak pentadbir, kemas kini tanpa menghilangkan projek, dan nyahpasang dari Settings.
 - **Android:** APK dan AAB boleh ditandatangani dengan kunci anda sendiri, supaya versi baharu boleh dipasang di atas versi lama.
