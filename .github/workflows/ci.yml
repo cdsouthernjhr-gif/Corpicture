@@ -21,6 +21,10 @@ jobs:
           $out = powershell -ExecutionPolicy Bypass -File scripts\windows\install_dependencies.ps1
           if ("$out" -notmatch 'already installed') { throw "$out" }
       - run: powershell -ExecutionPolicy Bypass -File scripts\windows\verify_environment.ps1 -Yes
+      - run: |
+          powershell -ExecutionPolicy Bypass -File scripts\windows\check_dependencies.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell -ExecutionPolicy Bypass -File scripts\android\check_android_environment.ps1
       - timeout-minutes: 8
         env:
           RESTOREAI_TEST_DOWNLOADS: '1'  # also test installing and running LaMa and DDColor

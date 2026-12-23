@@ -99,18 +99,18 @@ def load(db, path, as_copy, new_uid):
                          uid, f.project.version, name, f.project.notes, f.project.created_at, now())
         ids, used = [], set()
         for m in f.media:
-            here = Path(m.path)
-            if not here.is_file():
+            here = m.path  # kept as written: it may be a path of another system
+            if not Path(here).is_file():
                 # Files copied next to the project file are found again by name and size.
                 near = path.parent / file_name(m.name)
-                here = near if near.is_file() and near.stat().st_size == m.size_bytes else here
-            if str(here) in used:
+                here = str(near) if near.is_file() and near.stat().st_size == m.size_bytes else here
+            if here in used:
                 ids.append(None)
                 continue
-            used.add(str(here))
+            used.add(here)
             ids.append(db.execute(
                 "INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at, info) "
-                "VALUES (?,?,?,?,?,?,?,?)", pid, str(here), m.kind, m.size_bytes, m.width, m.height, now(),
+                "VALUES (?,?,?,?,?,?,?,?)", pid, here, m.kind, m.size_bytes, m.width, m.height, now(),
                 json.dumps(m.info) if m.info else None))
         for s in f.settings:
             db.execute("INSERT OR REPLACE INTO restoration_settings (project_id, job_type, params) VALUES (?,?,?)",

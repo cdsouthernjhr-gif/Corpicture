@@ -261,7 +261,7 @@ def test_damaged_database_is_replaced_by_the_backup(tmp_path):
 def test_a_project_of_the_android_app_can_be_opened(api):
     path = Path(__file__).parent / "data" / "android_project.json"
     r = api.post("/projects/import", json={"path": str(path)})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 201, r.text
     m = api.get(f"/projects/{r.json()['id']}").json()["media"][0]
     assert m["missing"] and m["kind"] == "video" and m["path"].startswith("/data/user/0/app/")
 
