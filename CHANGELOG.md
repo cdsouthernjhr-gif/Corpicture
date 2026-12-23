@@ -1,5 +1,14 @@
 # Perubahan
 
+## 0.3.0 (belum dikeluarkan)
+
+- **Device Bridge:** pasangkan telefon dengan PC melalui QR atau kod sekali guna, dan hantar foto, rakaman atau video untuk dipulihkan pada PC. Hasil kembali ke telefon dengan sendirinya.
+- Wajah dan gambar video kini boleh dipulihkan dari telefon, melalui PC.
+- Penghantaran bersambung selepas Wi-Fi terputus, apabila aplikasi ditutup, atau apabila alamat PC berubah.
+- PC: hidupkan atau matikan Device Bridge, senarai telefon, buang telefon, senarai kerja dari telefon. Dimatikan secara lalai.
+- Kerja pada PC dan kerja pada telefon boleh berjalan serentak.
+- Android: kebenaran kamera baharu, hanya untuk mengimbas QR.
+
 ## 0.2.0 (belum dikeluarkan)
 
 - Pemulihan audio: buang bunyi latar (AI untuk suara, penapis lembut untuk muzik), dengung, desis dan klik; kejelasan, kelantangan, pratonton dan perbandingan A/B. Video boleh dieksport dengan bunyi yang dibersihkan.

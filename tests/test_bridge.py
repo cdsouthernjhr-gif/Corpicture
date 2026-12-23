@@ -6,6 +6,7 @@ import secrets
 import socket
 import ssl
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -192,6 +193,19 @@ def test_files_stay_when_the_user_wants_it(pc, tmp_path):
     phone.send("POST", f"/v1/jobs/{spec['key']}/received")
     project = pc.get(f"/projects/{pc.get('/projects').json()[0]['id']}").json()
     assert not project["media"][0]["missing"] and project["jobs"][0]["status"] == "done"
+
+
+def test_work_of_the_pc_user_with_a_file_from_a_phone_stays(pc, tmp_path):
+    phone = paired(pc)
+    data, spec = phone.job(photo(tmp_path / "a.png"), "photo", "photo_edit")
+    phone.upload(data, spec)
+    phone.wait(spec["key"], "done")
+    media = pc.get(f"/projects/{pc.get('/projects').json()[0]['id']}").json()["media"][0]
+    own = pc.post("/jobs", json={"media_id": media["id"], "type": "photo_edit", "params": {"contrast": 0.3}}).json()
+    own = wait(pc, own["id"], "done")
+    phone.send("POST", f"/v1/jobs/{spec['key']}/received")
+    assert Path(own["output_path"]).is_file() and Path(media["path"]).is_file()
+    assert pc.get("/bridge").json()["jobs"][0]["status"] == "delivered"
 
 
 def test_upload_goes_on_after_a_lost_connection_and_a_restart(tmp_path):

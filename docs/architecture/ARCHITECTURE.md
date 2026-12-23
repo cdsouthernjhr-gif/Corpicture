@@ -10,12 +10,12 @@ flowchart LR
   A --> DA[(SQLite)]
   D -. "database/migrations yang sama" .- DA
   W -. "shared_core, shared_ui" .- A
-  A -. "Phase 7: Device Bridge" .-> E
+  N -- "Device Bridge: HTTPS, Wi-Fi yang sama" --> E
   A -. "Phase 9: Cloud Adapter" .-> C[Pelayan pilihan]
   E -. "Phase 9" .-> C
 ```
 
-Garis putus-putus ke Device Bridge dan Cloud **belum dibina**.
+Garis putus-putus ke Cloud **belum dibina**.
 
 | Folder | Isi |
 |---|---|
@@ -24,7 +24,7 @@ Garis putus-putus ke Device Bridge dan Cloud **belum dibina**.
 | `packages/shared_ui` | Tema, komponen, paparan sebelum/selepas, berus dan pemain bunyi A/B |
 | `ai_engine` | Pemprosesan foto, video dan audio, pemilihan CPU/GPU, pengurus model; tidak tahu tentang HTTP atau pangkalan data |
 | `android_engine` | Pemprosesan foto dan bunyi yang sama dalam Kotlin tanpa kod Android, supaya boleh diuji tanpa telefon. Aplikasi menyusun fail sumber yang sama |
-| `windows_engine` | API tempatan, baris gilir, projek |
+| `windows_engine` | API tempatan, baris gilir, projek; `device_bridge` ialah pelayan berasingan untuk telefon |
 | `database` | Migrasi SQL dan skema fail projek; juga pakej Dart untuk Android |
 | `models` | `manifest.json` dan model kecil; juga pakej Dart, supaya Android menggunakan fail yang sama |
 
@@ -64,17 +64,31 @@ Jadual utama: `projects` (`uid` sama pada semua peranti, `version` naik setiap p
 | Perkara | Cara |
 |---|---|
 | API Windows | Hanya 127.0.0.1, dengan token setiap kali dibuka |
-| Android | Internet hanya untuk memuat turun model daripada alamat HTTPS dalam manifest; tiada kod yang menghantar media. Tiada kebenaran storan, sandaran awan dimatikan. CI menggagalkan binaan jika senarai kebenaran berubah |
+| Android | Internet hanya untuk memuat turun model daripada alamat HTTPS dalam manifest. Media hanya dihantar ke PC yang anda pasangkan dan pilih. Kamera hanya untuk QR. Tiada kebenaran storan, sandaran awan dimatikan. CI menggagalkan binaan jika senarai kebenaran berubah |
 | Fail asal | Dibaca sahaja; hasil sentiasa fail baharu |
 | Log | Tiada nama fail, laluan atau token |
 | Rahsia | Tiada dalam kod atau repositori |
 
-### Device Bridge (Phase 7, reka bentuk)
+### Device Bridge
 
-- Berasingan daripada API tempatan, dimatikan secara lalai, hanya pada rangkaian rumah.
+**Pasangan**
+
+- Pelayan berasingan daripada API tempatan, dimatikan secara lalai. Alamat dari internet ditolak. VPN dengan alamat peribadi dibenarkan; relay belum ada.
 - PC memaparkan QR dengan alamat, kod sekali guna dan cap jari sijil TLS. Telefon hanya menerima sijil itu.
-- Selepas dipasangkan, telefon mendapat token sendiri yang boleh dibatalkan pada PC. PC menyimpan hash token sahaja.
-- Fail dihantar dalam bahagian dengan checksum dan boleh disambung. Telefon tidak boleh menyebut laluan fail PC.
+- Dengan kod yang ditaip, telefon belum tahu sijil mana yang betul. Oleh itu kedua-dua pihak membuktikan bahawa mereka tahu kod itu, dan bukti itu merangkumi sijil yang dilihat. Peranti yang menyamar di tengah tidak mendapat bukti yang boleh digunakan.
+- Kod sah lima minit, lima percubaan dan satu telefon.
+- Setiap telefon mendapat token sendiri. PC menyimpan hash sahaja; telefon menyulitkannya dengan kunci dalam Android Keystore. Token disemak pada setiap permintaan, jadi telefon yang dibuang ditolak serta-merta.
+
+**Satu kerja**
+
+1. Telefon mengira SHA-256 dan meminta kerja. PC menyemak jenis, tetapan, saiz, ruang dan model **sebelum** menerima apa-apa.
+2. Fail dihantar dalam bahagian 1 MB. PC memberitahu berapa yang sudah diterima, jadi jawapan yang hilang, jeda atau permulaan semula hanya mengulang satu bahagian.
+3. PC menyemak keseluruhan fail, membukanya untuk memastikan isinya betul, dan memasukkannya ke baris gilir biasa dalam projek "From <telefon>".
+4. Telefon bertanya tentang kemajuan, mengambil hasil dalam bahagian, menyemak SHA-256 dan menyimpannya. Barulah PC memadam salinannya, melainkan anda memilih untuk menyimpannya.
+
+Jika PC tidak menjawab, telefon mencari alamat barunya dan mencuba selama 10 minit, kemudian menjeda kerja. PC meneruskan apa yang sudah diterimanya. Kerja PC mempunyai lorong sendiri dalam `WorkService`, jadi kerja pada telefon tidak perlu menunggu.
+
+Telefon tidak boleh menyebut laluan atau folder PC, dan hanya nampak kerjanya sendiri. Nama fail dibersihkan. Muat naik yang tidak disambung selama seminggu dipadam.
 
 ### Router (Phase 8, reka bentuk)
 

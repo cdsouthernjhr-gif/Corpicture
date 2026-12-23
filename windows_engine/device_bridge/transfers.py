@@ -320,8 +320,14 @@ class Transfers:
         log.info("bridge job %s %s %s", row["id"], status, code or "")
 
     def _remove_files(self, row):
-        """Deletes the received copy, its results and its place in the project list. Nothing else on the PC."""
+        """Deletes the received copy, its results and its place in the project list. Nothing else on the PC.
+        If the user of the PC also worked with this file, all of it stays."""
         if row["media_id"]:
+            if self.db.one("SELECT 1 FROM restoration_jobs WHERE media_id=? AND device_id IS NULL AND type<>'video_scenes' "
+                           "AND id IS NOT ?", row["media_id"], row["job_id"]):
+                if row["job_id"]:
+                    self.queue.cancel(row["job_id"])
+                return
             for job in self.db.all("SELECT * FROM restoration_jobs WHERE media_id=?", row["media_id"]):
                 self.queue.cancel(job["id"])
                 ends = time.monotonic() + 15

@@ -19,3 +19,8 @@ Setiap ralat dalam aplikasi menyatakan punca dan cara membaikinya. Log: **Settin
 | Android: "Waiting until the device is cooler" | Biarkan. Kerja bersambung sendiri selepas telefon sejuk |
 | Android: kerja menjadi *Paused* selepas aplikasi ditutup | Sesetengah telefon menghentikan aplikasi untuk menjimatkan bateri. Tekan **Continue**, dan benarkan RestoreAI berjalan di latar belakang dalam tetapan bateri |
 | Android: muat turun model terputus | Tekan **Download** semula; ia bersambung dari tempat terakhir |
+| Telefon: "The PC does not answer" atau tiada PC dalam senarai | Pastikan Device Bridge hidup, aplikasi PC terbuka dan kedua-duanya dalam Wi-Fi yang sama, bukan Wi-Fi tetamu. Dalam Windows, rangkaian itu mesti *Private*, dan firewall mesti membenarkan Python daripada folder RestoreAI |
+| Tiada PC dalam senarai, tetapi semuanya betul | Sesetengah router mengasingkan peranti. Pilih **Type the address** dan masukkan alamat yang dipaparkan pada PC |
+| "The code is wrong" | Kod lama atau tersalah taip. Buat kod baharu pada PC |
+| "This phone is not paired with the PC" | Telefon telah dibuang pada PC. Buang PC itu pada telefon dan pasangkan semula |
+| Kerja telefon berhenti apabila PC tidur | Matikan mod tidur semasa video panjang diproses. Kerja boleh disambung selepas PC hidup semula |

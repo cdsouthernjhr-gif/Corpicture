@@ -38,13 +38,21 @@ Bunyi asal dikekalkan melainkan anda memilih **Sound → Remove noise** dalam *F
 
 Aplikasi tidak boleh mengembalikan perkataan yang memang tidak kedengaran dalam rakaman. *Bring to normal loudness* menjadikan hasil lebih kuat, jadi bandingkan kejelasan, bukan kekuatan.
 
+## Telefon (Device Bridge)
+
+1. Buka **Device Bridge** dan hidupkan **Let paired phones use this PC**. Apabila Windows bertanya tentang rangkaian, benarkan **rangkaian peribadi sahaja**.
+2. Tekan **Pair a phone** dan ikut langkah pada skrin. Kod itu untuk satu telefon dan sah lima minit.
+3. Kerja dari telefon muncul di bawah *Work from phones*. Aplikasi pada PC mesti terbuka, dan PC tidak boleh tidur.
+
+Fail dari telefon dipadam dari PC sebaik telefon mendapat hasilnya, melainkan anda menghidupkan **Keep files and results from phones on this PC**. **Remove** menolak telefon itu serta-merta, contohnya jika telefon hilang.
+
 ## Projek
 
 Setiap projek boleh dieksport sebagai fail kecil dan dibuka pada PC atau Android. Foto dan video **tidak** termasuk dalam fail itu.
 
 # Android
 
-Aplikasi menyimpan salinan sendiri; fail asal dalam galeri tidak disentuh. Semua pemulihan berjalan pada telefon, tanpa PC.
+Aplikasi menyimpan salinan sendiri; fail asal dalam galeri tidak disentuh. Pemulihan berjalan pada telefon, atau pada PC anda jika anda memilihnya.
 
 ## Foto
 
@@ -62,14 +70,24 @@ Dua fungsi terakhir memuat turun modelnya sekali, selepas anda bersetuju. Untuk 
 
 Buka rakaman atau video. Pilih *Speech* untuk percakapan atau *Music* untuk muzik, tekan **Preview 15 seconds** dan bandingkan, kemudian mulakan. Bagi video, hanya bunyinya berubah; gambar disalin tanpa perubahan.
 
+## Guna PC anda
+
+1. Pada PC: **Device Bridge** → hidupkan → **Pair a phone**. Telefon dan PC mesti dalam Wi-Fi yang sama.
+2. Pada telefon: **Devices** → **Scan the QR code**, semak nama PC dan tekan **Pair**. Tanpa kamera: **Use a code instead**, pilih PC dan taip kod.
+3. Buka foto, rakaman atau video dan pilih PC di bawah **Where the work is done**. Kemudian mulakan seperti biasa.
+
+Dengan PC, dua fungsi lagi muncul: **Restore faces** untuk foto, dan pemulihan gambar untuk video. PC perlu mempunyai model AI yang berkaitan. Tonton video yang siap selepas **Save in Downloads**.
+
+Jika Wi-Fi terputus, kerja menyambung sendiri. Jika PC tidak dapat dihubungi selama 10 minit, kerja dijeda; tekan **Continue** kemudian. Pada masa itu PC tetap meneruskan apa yang sudah diterimanya. Foto HEIC tidak boleh dibaca oleh PC; guna JPG atau PNG.
+
 ## Semasa kerja berjalan
 
 - Anda boleh meninggalkan aplikasi. Notifikasi menunjukkan kemajuan.
-- Pembesaran dan muat turun boleh dijeda. Kerja lain hanya boleh dibatalkan, dan bermula semula jika terganggu.
+- Pembesaran, muat turun dan kerja pada PC boleh dijeda. Kerja lain hanya boleh dibatalkan, dan bermula semula jika terganggu.
 - Kerja menunggu apabila telefon terlalu panas, dan berhenti sementara apabila bateri di bawah 15% tanpa pengecas atau storan hampir penuh. Tekan **Continue** untuk menyambung.
 
 Hasil disimpan dalam aplikasi. Tekan **Save in Downloads** untuk salinan dalam `Download/RestoreAI`. **Menyahpasang aplikasi memadam semua hasil yang belum disalin.**
 
-## Guna aplikasi Windows untuk
+## Guna aplikasi Windows terus untuk
 
-Gambar video, wajah, pengesanan calar automatik, bunyi klik, editor foto, foto melebihi 60 juta piksel (24 juta untuk pembaikan) dan rakaman melebihi 3 jam.
+Babak dan bingkai video, memilih wajah tertentu, pengesanan calar automatik, bunyi klik, editor foto, foto melebihi 60 juta piksel (24 juta untuk pembaikan) dan rakaman melebihi 3 jam.

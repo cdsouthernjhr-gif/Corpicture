@@ -1,6 +1,6 @@
 # API tempatan Windows
 
-Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan port dan token yang baharu setiap kali; token dihantar dalam pengepala `X-RestoreAI-Token`. API ini **tidak** boleh dibuka kepada rangkaian. Device Bridge (Phase 7) akan menjadi pelayan berasingan.
+Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan port dan token yang baharu setiap kali; token dihantar dalam pengepala `X-RestoreAI-Token`. API ini **tidak** boleh dibuka kepada rangkaian. Device Bridge ialah pelayan berasingan, lihat di bawah.
 
 | Laluan | Tujuan |
 |---|---|
@@ -23,6 +23,8 @@ Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan 
 | `POST /media/{id}/sound/preview, /sound/restore` | Pratonton 15 saat (`start`), pemulihan penuh (`sound`, `folder`) |
 | `POST /media/{id}/listen, /jobs/{id}/listen` | Fail yang boleh dimainkan Windows: fail itu sendiri atau salinan FLAC |
 | `GET /jobs/{id}/waveform` | Bentuk gelombang hasil (`before=true` untuk bahagian asal pratonton) |
+| `GET, PUT /bridge` | Keadaan Device Bridge; `enabled`, `keep_files`, `name` |
+| `POST, DELETE /bridge/pairing` · `DELETE /bridge/devices/{id}` · `POST /bridge/jobs/{id}/cancel` | Buka dan tutup pasangan, buang telefon, batalkan kerja telefon |
 | `GET, POST /jobs` · `POST /jobs/{id}/cancel, /pause, /resume` | Baris gilir |
 | `WS /events` | Perubahan kerja, model dan penggunaan secara langsung |
 
@@ -31,6 +33,27 @@ Ralat: `{"detail", "code", "cause", "fix", "retry"}`. Kod penuh ada dalam `ai_en
 Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
 
 Tetapan `sound`: `noise` (`off`, `speech`, `gentle`), `strength`, `hiss`, `clarity` (0–1), `hum` (0, 50, 60), `clicks`, `normalize`, `volume` (dB), `format` (`wav`, `flac`, `mp3`, `m4a`), `quality`. Untuk video, hantar `sound` bersama `export.audio = "restore"`.
+
+## Device Bridge
+
+Pelayan untuk telefon yang dipasangkan: HTTPS sahaja, port 47653 (atau port lain jika sudah digunakan), dan hanya untuk alamat rangkaian peribadi. Selain dua laluan pertama, setiap permintaan memerlukan `Authorization: Bearer <token>`. Laluan API tempatan tidak wujud di sini.
+
+| Laluan | Tujuan |
+|---|---|
+| `POST /v1/pair` | `id`, `name`, `nonce` telefon; jawapan `session`, `nonce`, `id`, `name` PC |
+| `POST /v1/pair/{session}` | `proof` telefon; jawapan `token` dan `proof` PC |
+| `GET, DELETE /v1/pc` | Nama, ruang kosong, fungsi dan model yang tiada; atau tamatkan pasangan |
+| `POST /v1/jobs` | Mulakan atau sambung: `key`, `name`, `kind`, `size`, `sha256`, `type`, `params` |
+| `GET /v1/jobs/{key}` | `status`, `received`, `progress`, `note`, `error`, dan `result` apabila siap |
+| `PUT /v1/jobs/{key}/data?offset=` | Satu bahagian, paling besar 4 MB. Jawapan `received` menyatakan tempat untuk sambung |
+| `GET /v1/jobs/{key}/result?offset=` | Satu bahagian hasil |
+| `POST /v1/jobs/{key}/pause, /cancel, /received` | Jeda, batal, dan "hasil sudah selamat pada telefon" |
+
+Kerja yang diterima: `photo_upscale`, `photo_repair`, `photo_colorize`, `photo_face`, `photo_edit`, `audio_restore`, `video_restore`, dengan tetapan yang sama seperti API tempatan. `hum` boleh juga −1: PC mengesannya sendiri.
+
+Bukti pasangan: `HMAC-SHA256(PBKDF2-SHA256(kod, nonce telefon + nonce PC, 200 000), "restoreai-pair-1", peranan, cap jari sijil, id dan nama PC, id dan nama telefon, kedua-dua nonce)`, setiap bahagian dipisahkan dengan baris baharu.
+
+Mencari PC: telefon menghantar `RESTOREAI-FIND-1` melalui UDP ke port 47653, PC menjawab dengan `id`, `name` dan `port`.
 
 ## Kontrak fail projek
 

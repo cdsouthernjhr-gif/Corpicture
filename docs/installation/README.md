@@ -15,6 +15,10 @@ Python dan FFmpeg sudah disertakan. Keperluan: Windows 10 atau 11 64-bit, RAM 8 
 
 Keperluan: Android 10 atau lebih baharu. Pembesaran dan bunyi memerlukan kira-kira 250 MB RAM kosong, pembaikan 700 MB dan pewarnaan 1.3 GB. APK ini ditandatangani dengan kunci ujian. Versi dengan kunci lain perlu dinyahpasang dahulu, dan **itu memadam projek serta salinan media dalam aplikasi**. Eksport dahulu apa yang anda perlukan.
 
+## Sambungan telefon dan PC
+
+Tiada pemasangan tambahan. Hidupkan **Device Bridge** pada PC dan pasangkan telefon, lihat [panduan pengguna](../user_guide/README.md). Aplikasi menggunakan port 47653 (TCP dan UDP) dalam rangkaian anda sahaja. **Jangan buka port ini pada router.** Untuk guna dari luar rumah, gunakan VPN ke rangkaian rumah anda sendiri.
+
 ## Membina sendiri
 
 | Skrip | Tujuan |
@@ -30,4 +34,4 @@ Keperluan: Android 10 atau lebih baharu. Pembesaran dan bunyi memerlukan kira-ki
 
 Jalankan dengan `powershell -ExecutionPolicy Bypass -File <skrip>`.
 
-Ujian: `python -m pytest tests`; `flutter test` dalam `apps/windows` dan `apps/android`; `dart test` dalam `packages/shared_core`; `apps/android/android/gradlew -p android_engine test` untuk enjin Android tanpa telefon (selepas `flutter build apk` sekali).
+Ujian: `python -m pytest tests`; `flutter test` dalam `apps/windows` dan `apps/android`; `dart test` dalam `packages/shared_core`; `apps/android/android/gradlew -p android_engine test` untuk enjin Android tanpa telefon (selepas `flutter build apk` sekali). `PYTHON=<python> bash tests/bridge_pc.sh apps/android/android/gradlew -p android_engine test` menguji juga sambungan telefon ke enjin Windows sebenar.

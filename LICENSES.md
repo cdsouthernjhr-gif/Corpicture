@@ -27,6 +27,9 @@ Sumber, versi dan SHA-256 ada dalam `models/manifest.json`.
 | Pillow | MIT-CMU |
 | NumPy, Uvicorn, Flutter | BSD-3-Clause |
 | Python | PSF |
+| cryptography | Apache-2.0 atau BSD-3-Clause |
+| segno (kod QR pada PC) | BSD-3-Clause |
+| ZXing, zxing-android-embedded (imbas QR pada telefon) | Apache-2.0 |
 | audioplayers | MIT |
 | sqflite | BSD-2-Clause |
 

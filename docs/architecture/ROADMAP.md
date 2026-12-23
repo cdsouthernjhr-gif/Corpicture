@@ -11,7 +11,7 @@
 | 4 | Video Windows | VERIFIED dalam CI Windows |
 | 5 | Audio Windows | VERIFIED dalam CI Windows; main balik hanya TESTED pada Linux |
 | 6 | AI pada Android | IN PROGRESS |
-| 7 | Device Bridge | NOT STARTED |
+| 7 | Device Bridge | IN PROGRESS |
 | 8 | Smart Processing Router | NOT STARTED |
 | 9 | Cloud Adapter | NOT STARTED; memerlukan keputusan anda tentang pelayan dan kos |
 | 10 | Pemasang, tandatangan dan keluaran | NOT STARTED |
@@ -32,7 +32,8 @@
 | Bunyi dibersihkan dalam video | VERIFIED | Windows CI |
 | Intel GPU (DirectML) | IMPLEMENTED | Belum pernah pada Intel GPU sebenar |
 | Android: projek, media, fakta peranti | VERIFIED | Emulator Android 14 (x86_64). Pemilih fail sistem dan telefon sebenar belum diuji |
-| Mod Windows Connected, Cloud | NOT STARTED | – |
+| Device Bridge: pasangan, token, penghantaran bersambung, kerja jauh | IN PROGRESS | – |
+| Cloud | NOT STARTED | – |
 
 ## Syarat siap bagi phase seterusnya
 
