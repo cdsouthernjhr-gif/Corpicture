@@ -1,7 +1,7 @@
 """What each job type runs. Add a feature here, with its own module and model."""
 from collections import namedtuple
 
-from ..image import colorize, faces, repair, tint, upscale
+from ..image import colorize, edit, faces, repair, tint, upscale
 from ..video import movie, scenes
 
 # gpu: may use DirectML when this PC passed the test. low_memory: see models/manifest.json.
@@ -22,6 +22,7 @@ TASKS = {
     "photo_colorize": Task(colorize.run, colorize.ram_bytes, ["ddcolor-tiny-fp16"], False),
     "photo_face": Task(faces.run, faces.ram_bytes, ["gfpgan-1.4"], False),
     "photo_tint": Task(tint.run, tint.ram_bytes, [], False),
+    "photo_edit": Task(edit.run, edit.ram_bytes, [], False),
     "video_scenes": Task(scenes.run, scenes.ram_bytes, [], True),
     "video_preview": Task(movie.preview, movie.ram_bytes, movie.models, True),
     "video_restore": Task(movie.run, movie.ram_bytes, movie.models, True),

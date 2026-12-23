@@ -1,5 +1,6 @@
 """The processing queue: one job at a time, with cancel, resume and CPU fallback."""
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -9,7 +10,8 @@ from pathlib import Path
 import psutil
 
 from ai_engine.core.clock import now
-from ai_engine.core.imaging import JobError, load_image
+from ai_engine.core.errors import JobError, explain
+from ai_engine.core.imaging import load_image
 from ai_engine.inference.probe import CPU, DML
 from ai_engine.core.paths import ROOT
 from ai_engine.image import upscale
@@ -19,6 +21,7 @@ from ai_engine.video import movie
 from ..storage import settings as settings_mod
 from ..storage.temp import GB, StorageError, TempStore
 
+log = logging.getLogger("restoreai.jobs")
 TILES = {"lite": 128, "balanced": 256}
 LONG = ("strokes", "scenes", "frames", "info", "folder", "stamp")
 UNFINISHED = ("queued", "running", "interrupted")  # these may still need their temporary files
@@ -77,6 +80,7 @@ class JobQueue:
             if not full:
                 row["params"] = {k: v for k, v in row["params"].items() if k not in LONG}
             row["stats"] = json.loads(row["stats"]) if row["stats"] else None
+            row["help"] = explain(row["error_code"]) if row["error"] else None
         return row
 
     def list(self):
@@ -121,7 +125,7 @@ class JobQueue:
         with self._lock:
             if self.get(job_id)["status"] not in ("interrupted", "failed", "cancelled"):
                 return False
-            self._update(job_id, status="queued", error=None, note=None, finished_at=None)
+            self._update(job_id, status="queued", error=None, error_code=None, note=None, finished_at=None)
         self.db.log("resumed", job_id)
         self._wake.set()
         return True
@@ -150,10 +154,15 @@ class JobQueue:
             job_id = job["id"]
             try:
                 result = self._run(self.get(job_id, full=True))
-            except (StorageError, JobError) as e:
-                result = {"error": str(e)}
+            except StorageError as e:
+                result = {"error": str(e), "code": "INSUFFICIENT_STORAGE"}
+            except JobError as e:
+                result = {"error": str(e), "code": e.code}
             except Exception as e:
+                log.exception("job %s", job_id)
                 result = {"error": f"{type(e).__name__}: {e}"}
+            if "output" in result and not (Path(result["output"]).is_file() and Path(result["output"]).stat().st_size):
+                result = {"error": "The result file is missing or empty.", "code": "OUTPUT_INVALID"}
             self._finish(job_id, result)
 
     def _finish(self, job_id, result):
@@ -184,10 +193,12 @@ class JobQueue:
             elif job_id in self._cancelled:
                 status = {"status": "cancelled", "progress": 0}
             else:
-                status = {"status": "failed", "error": result["error"]}
+                status = {"status": "failed", "error": result["error"],
+                          "error_code": result.get("code", "PROCESSING_FAILED")}
             self._cancelled.discard(job_id)
             self._paused.discard(job_id)
             self.db.log(status["status"], job_id, detail=status.get("error"))
+            log.info("job %s %s %s", job_id, status["status"], status.get("error_code", ""))
             self._update(job_id, **status, **note, finished_at=now())
 
     def _provider(self, s, models):
@@ -204,9 +215,9 @@ class JobQueue:
         for name, path in models.items():
             if not path:
                 raise JobError(f"This needs the {self.models.items[name]['name']} model. "
-                               "Install it, then try again.")
+                               "Install it, then try again.", "MODEL_MISSING")
         if not Path(job["source_path"]).is_file():
-            raise JobError("The original file was moved or deleted.")
+            raise JobError("The original file was moved or deleted.", "FILE_MISSING")
         if task.video:
             w, h = params["info"]["width"], params["info"]["height"]
             need = task.ram(w, h, params)
@@ -215,14 +226,14 @@ class JobQueue:
             need = task.ram(w, h)
         if need > s.ram_limit_gb * GB:
             raise JobError(f"This needs about {need / GB:.1f} GB of memory, above the limit of "
-                                   f"{s.ram_limit_gb:g} GB in Settings.")
+                                   f"{s.ram_limit_gb:g} GB in Settings.", "INSUFFICIENT_RAM")
         available = psutil.virtual_memory().available
         if need > available:
             raise JobError(f"This needs about {need / GB:.1f} GB of memory but only "
-                                   f"{available / GB:.1f} GB is free. Close other programs and resume the job.")
+                                   f"{available / GB:.1f} GB is free. Close other programs and resume the job.", "INSUFFICIENT_RAM")
         temp = self.store().reserve(job["id"], {"photo_upscale": lambda: upscale.temp_bytes(w, h),
                                                  "video_restore": lambda: movie.temp_bytes(params)}.get(job["type"], int)())
-        out_dir = self.output_dir(job["project_id"])
+        out_dir = Path((params.get("export") or {}).get("folder") or self.output_dir(job["project_id"]))
 
         profile = s.profile
         if profile == "auto":
@@ -236,6 +247,7 @@ class JobQueue:
         if provider != CPU and "output" not in result and code != 1 and not self._stop \
                 and job["id"] not in self._cancelled | self._paused:
             self._update(job["id"], note=f"The GPU failed ({result['error']}). Continued on the CPU.")
+            log.warning("job %s: GPU failed, continued on the CPU: %s", job["id"], result["error"])
             self.db.log("gpu_fallback", job["id"], detail=result["error"])
             code, result = self._work(job["id"], {**spec, "provider": CPU})
         return result
@@ -256,6 +268,7 @@ class JobQueue:
         def read_errors():
             for line in p.stderr:
                 tail[:] = (tail + [line.strip()])[-5:]
+                log.warning("worker %s: %s", job_id, line.rstrip())
 
         reader = threading.Thread(target=read_errors, daemon=True)
         reader.start()
@@ -287,7 +300,8 @@ class JobQueue:
                 except OSError:
                     pass
         if not result:
-            result = {"error": f"The AI process ended unexpectedly (code {code}). {' '.join(tail)}".strip()}
+            result = {"error": f"The AI process ended unexpectedly (code {code}). {' '.join(tail)}".strip(),
+                      "code": "PROCESSING_FAILED"}
         return code, result
 
     @staticmethod

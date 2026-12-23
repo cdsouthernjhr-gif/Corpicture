@@ -1,0 +1,37 @@
+"""Problems the user can understand. Each code has a likely cause, a way out and whether trying again can help."""
+
+CODES = {
+    "PROCESSING_FAILED": ("Something went wrong while processing.", "Try again. If it fails again, look at the log file.", True),
+    "INSUFFICIENT_RAM": ("The job needs more memory than is allowed or free.", "Close other programs, choose a smaller size, or raise the memory limit in Settings.", True),
+    "INSUFFICIENT_STORAGE": ("The disk or the limit for temporary files is too small.", "Free some disk space, clean temporary files, or choose another folder in Settings.", True),
+    "MODEL_MISSING": ("The AI model is not installed.", "Open AI Models and download it.", True),
+    "MODEL_FAILED": ("The AI model could not run on this device.", "Set 'AI runs on' to CPU in Settings and try again.", True),
+    "UNSUPPORTED_FILE": ("The app cannot read this kind of file.", "Convert the file to JPG, PNG or MP4 first.", False),
+    "FILE_DAMAGED": ("Part of the file is missing or damaged.", "Copy the file again from its source. For a video, leave out the damaged scene.", False),
+    "FILE_MISSING": ("The file was moved, renamed or deleted.", "Put it back in its old place, or add it to the project again.", True),
+    "FILE_CHANGED": ("The original file changed after the job was created.", "Start a new job.", False),
+    "NOTHING_TO_DO": ("Nothing is selected.", "Select or mark something first.", False),
+    "FFMPEG_FAILED": ("FFmpeg could not read or write the media.", "Try another output format. The log file has the details.", True),
+    "OUTPUT_INVALID": ("The result did not pass the check, so it was not kept.", "Try again. If it fails again, look at the log file.", True),
+    "GPU_FAILED": ("The graphics driver could not run the model.", "The app continues on the CPU. A newer driver can help.", True),
+    "DOWNLOAD_FAILED": ("The download was interrupted or the file is not the expected one.", "Check the internet connection and continue the download.", True),
+    "PROJECT_CONFLICT": ("This project already exists on this device.", "Import it as a copy, or keep the existing one.", False),
+    "PROJECT_INVALID": ("This is not a RestoreAI project file, or it is damaged.", "Export the project again.", False),
+    "BUSY": ("Other work must end first.", "Wait for running jobs or cancel them.", True),
+    "NOT_FOUND": ("The item no longer exists.", "Refresh the page.", False),
+    "INVALID_INPUT": ("A value is not allowed.", "Check the values.", False),
+}
+
+
+class JobError(Exception):
+    """An error with a message for the user and a code from CODES."""
+
+    def __init__(self, message, code="PROCESSING_FAILED"):
+        super().__init__(message)
+        assert code in CODES
+        self.code = code
+
+
+def explain(code):
+    cause, fix, retry = CODES.get(code) or CODES["PROCESSING_FAILED"]
+    return {"code": code, "cause": cause, "fix": fix, "retry": retry}

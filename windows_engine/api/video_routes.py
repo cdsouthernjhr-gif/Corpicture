@@ -5,12 +5,14 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ai_engine.core.clock import now
-from ai_engine.core.imaging import JobError
+from ai_engine.core.errors import JobError
 from ai_engine.video import media as video
 from ai_engine.video import movie, scenes
+
+from ..storage.temp import GB
 
 
 class SceneSettings(BaseModel):
@@ -48,7 +50,24 @@ class FixIn(RangeIn):
     path: str | None = None  # a repaired picture for one frame; None rebuilds the range from its neighbours
 
 
+class ExportIn(BaseModel):
+    codec: str = Field("h264", pattern="^(h264|h265)$")
+    quality: str = Field("high", pattern="^(high|standard|small)$")
+    bitrate_kbps: int | None = Field(None, ge=200, le=80000)  # instead of quality
+    fps: str | None = Field(None, pattern=r"^(24000/1001|24|25|30000/1001|30|50|60000/1001|60)$")  # None: as the original
+    audio: str = Field("keep", pattern="^(keep|none)$")
+    folder: str = ""  # empty: the results folder
+
+    @field_validator("folder")
+    @classmethod
+    def usable(cls, v):
+        if v and not (Path(v).is_absolute() and Path(v).is_dir()):
+            raise ValueError("must be an existing folder")
+        return v
+
+
 class VideoIn(BaseModel):
+    export: ExportIn = ExportIn()
     settings: SceneSettings = SceneSettings()  # for scenes without their own
     height: int | None = Field(None, ge=120, le=2160)
     fps_factor: int = Field(1, ge=1, le=2)
@@ -78,10 +97,8 @@ def add_video_routes(app, auth, db, queue, data, found):
     def guard(action, *args):
         try:
             return action(*args)
-        except JobError as e:
-            raise HTTPException(400, str(e))
         except OSError as e:
-            raise HTTPException(400, f"The video cannot be read: {e}")
+            raise JobError(f"The video cannot be read: {e}", "FILE_DAMAGED")
 
     def find_scenes(media):
         """Queues the search for scenes, unless it was done or is waiting."""
@@ -256,6 +273,7 @@ def add_video_routes(app, auth, db, queue, data, found):
         st = Path(media["path"]).stat()
         return all_scenes, {
             "info": media["info"], "height": body.height, "fps_factor": body.fps_factor,
+            "export": body.export.model_dump(),
             "frames": {str(k): v for k, v in fixed(media["id"]).items()}, "stamp": [st.st_size, st.st_mtime_ns],
             "folder": str(folder(media["id"]))}
 
@@ -263,15 +281,29 @@ def add_video_routes(app, auth, db, queue, data, found):
         return {"start": scene["start"], "end": scene["end"],
                 "settings": None if scene["excluded"] else scene["settings"] or body.settings.model_dump()}
 
+    @app.post("/media/{mid}/estimate", dependencies=auth)
+    def estimate(mid: int, body: VideoIn):
+        """Disk space and memory for a restoration, before it starts."""
+        _, params = restore_params(mid, body)
+        info, temp = params["info"], movie.temp_bytes(params)
+        store = queue.store()
+        return {"temp_gb": round(temp / GB, 2), "result_gb": round(temp / GB, 2),
+                "disk_free_gb": round(store.free() / GB, 1), "temp_limit_gb": round(store.limit / GB, 1),
+                "ram_gb": round(movie.ram_bytes(info["width"], info["height"], params) / GB, 1),
+                "models": movie.models(params)}
+
     @app.post("/media/{mid}/restore", dependencies=auth, status_code=201)
     def restore_video(mid: int, body: VideoIn):
+        return queue.add(*restore_params(mid, body, True))
+
+    def restore_params(mid, body, start=False):
         media = get_video(mid)
         all_scenes, params = job_params(media, body)
         chosen = [s for s in all_scenes if not (body.only_selected and s["excluded"])]
         if not any(not s["excluded"] for s in chosen):
             raise HTTPException(409, "All scenes are left out. Select at least one scene.")
         params["scenes"] = [spec(s, body) for s in chosen]
-        return queue.add(media, "video_restore", params)
+        return (media, "video_restore", params) if start else (media, params)
 
     @app.post("/media/{mid}/preview", dependencies=auth, status_code=201)
     def preview_frame(mid: int, body: PreviewIn):

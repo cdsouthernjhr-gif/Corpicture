@@ -131,8 +131,6 @@ Widget _split(Widget left, List<Widget> right, [List<Widget> actions = const []]
   ],
 );
 
-TextStyle _muted(BuildContext c) => TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant);
-
 /// A full-size frame, loaded on demand. Shows the repaired version if there is one.
 class _FrameView extends StatefulWidget {
   _FrameView(this.state, this.video, this.frame) : revision = video.revision;
@@ -247,15 +245,46 @@ class _FrameBar extends StatelessWidget {
           onPressed: video.frame < last ? () => state.showFrame(video.frame + 1) : null,
           icon: const Icon(Icons.chevron_right),
         ),
-        SizedBox(width: 150, child: Text('${video.time(video.frame)}  ·  ${video.frame}', style: _muted(context))),
+        SizedBox(width: 150, child: Text('${video.time(video.frame)}  ·  ${video.frame}', style: mutedText(context))),
       ],
     );
   }
 }
 
+/// Color for black-and-white video is not part of a preset: the user decides that alone.
+const _off = <String, dynamic>{
+  'denoise': 0,
+  'deblock': false,
+  'fade': 0,
+  'deflicker': false,
+  'stabilize': false,
+  'sharpen': 0,
+  'brightness': 0,
+  'contrast': 0,
+  'saturation': 0,
+  'warmth': 0,
+  'enhance': false,
+};
+const videoPresets = <String, Map<String, dynamic>>{
+  'Basic Restore': {'denoise': 1, 'fade': 0.5, 'sharpen': 0.3},
+  'Natural Enhance': {'denoise': 1, 'fade': 0.3, 'deflicker': true, 'deblock': true, 'sharpen': 0.15},
+  'AI Detail Recovery': {'enhance': true, 'fade': 0.3, 'deflicker': true},
+  'HD Upscale': {'denoise': 1, 'deblock': true, 'fade': 0.3, 'sharpen': 0.5},
+  'High Quality': {'enhance': true, 'fade': 0.5, 'deflicker': true, 'stabilize': true, 'deblock': true},
+};
+
 /// The settings of a scene, or of all scenes without their own.
 class SceneSettingsPanel extends StatelessWidget {
-  const SceneSettingsPanel({super.key, required this.value, required this.onChanged, required this.state});
+  const SceneSettingsPanel({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.state,
+    this.height,
+    this.onHeight,
+  });
+  final int? height; // of the result; only for the settings of the whole video
+  final ValueChanged<int?>? onHeight;
   final Json value;
   final ValueChanged<Json> onChanged;
   final AppState state;
@@ -291,9 +320,42 @@ class SceneSettingsPanel extends StatelessWidget {
     }
 
     final color = state.modelById('ddcolor-tiny-fp16');
+    final preset =
+        videoPresets.entries
+            .where(
+              (e) =>
+                  {..._off, ...e.value}.entries.every((x) => value[x.key] == x.value) &&
+                  (onHeight == null || (e.key == 'HD Upscale') == (height == 1080)),
+            )
+            .where((e) => onHeight != null || e.key != 'HD Upscale')
+            .firstOrNull
+            ?.key ??
+        'Custom';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final e in videoPresets.entries)
+              ChoiceChip(
+                label: Text(e.key),
+                selected: preset == e.key,
+                onSelected: (_) {
+                  onChanged({...value, ..._off, ...e.value});
+                  onHeight?.call(e.key == 'HD Upscale' ? 1080 : null);
+                },
+              ),
+            ChoiceChip(label: const Text('Custom'), selected: preset == 'Custom', onSelected: null),
+          ],
+        ),
+        if (preset == 'AI Detail Recovery' || preset == 'High Quality')
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('Uses AI on every frame, which is very slow.', style: TextStyle(color: warningColor)),
+          ),
+        const SizedBox(height: 14),
         const Text('Noise'),
         const SizedBox(height: 6),
         SegmentedButton<int>(
@@ -325,7 +387,7 @@ class SceneSettingsPanel extends StatelessWidget {
         const Text('AI, very slow'),
         toggle('enhance', 'Rebuild detail', 'Several seconds for every frame.'),
         if (color != null && color['installed'] != true) ...[
-          Text('Color for black-and-white video needs the ${color['name']} model.', style: _muted(context)),
+          Text('Color for black-and-white video needs the ${color['name']} model.', style: mutedText(context)),
           const SizedBox(height: 8),
           ModelInstall(model: color, state: state),
         ] else ...[
@@ -345,7 +407,37 @@ class _Restore extends StatefulWidget {
   State<_Restore> createState() => _RestoreState();
 }
 
+const _qualities = {'high': 'High quality', 'standard': 'Standard', 'small': 'Small file'};
+const _rates = <String?, String>{
+  null: 'Original frame rate',
+  '24000/1001': '23.976 fps',
+  '24': '24 fps',
+  '25': '25 fps',
+  '30000/1001': '29.97 fps',
+  '30': '30 fps',
+  '50': '50 fps',
+  '60000/1001': '59.94 fps',
+  '60': '60 fps',
+};
+
 class _RestoreState extends State<_Restore> {
+  Json get export => widget.video.options['export'] as Json;
+  void _setExport(String key, Object? value) => widget.state.setVideoOption('export', {...export, key: value});
+
+  Widget _choice<T>(String label, Map<T, String> options, String key) => Row(
+    children: [
+      SizedBox(width: 92, child: Text(label)),
+      Expanded(
+        child: DropdownButton<T>(
+          isExpanded: true,
+          value: export[key] as T,
+          items: [for (final o in options.entries) DropdownMenuItem<T>(value: o.key, child: Text(o.value))],
+          onChanged: (v) => _setExport(key, v),
+        ),
+      ),
+    ],
+  );
+
   String? original; // of the previewed frame
 
   @override
@@ -360,7 +452,12 @@ class _RestoreState extends State<_Restore> {
     final frames = chosen.fold<int>(0, (n, x) => n + (x['end'] as int) - (x['start'] as int));
     final per = (previewing?['stats'] as Json?)?['seconds_per_frame'] as num?;
     final heights = {null: 'Original', 720: '720p', 1080: '1080p', 1440: '2K', 2160: '4K'};
-    final muted = _muted(context);
+    final muted = mutedText(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) s.estimateVideo();
+    });
+    final e = v.estimate;
+    final short = e != null && (e['temp_gb'] as num) + (e['result_gb'] as num) + 2 > (e['disk_free_gb'] as num);
 
     return _split(
       Column(
@@ -379,12 +476,22 @@ class _RestoreState extends State<_Restore> {
       [
         Text(fileName(v.path), style: Theme.of(context).textTheme.titleMedium),
         Text('${v.info['width']} × ${v.info['height']}  ·  ${v.rate}  ·  ${v.time(v.frames)}', style: muted),
+        Text(
+          'Format: ${v.info['codec']}  ·  ${v.info['audio'] == null ? 'no sound' : 'sound: ${v.info['audio']}'}',
+          style: muted,
+        ),
         Text('Scenes to restore: ${chosen.length} of ${v.scenes.length}', style: muted),
         if (v.fixed.isNotEmpty) Text('Repaired frames: ${v.fixed.length}', style: muted),
         if (v.info['hdr'] == true)
           const Text('This is an HDR video. Its colors will look flat.', style: TextStyle(color: Color(0xFFFFC46B))),
         const SizedBox(height: 16),
-        SceneSettingsPanel(state: s, value: o['settings'] as Json, onChanged: (x) => s.setVideoOption('settings', x)),
+        SceneSettingsPanel(
+          state: s,
+          value: o['settings'] as Json,
+          onChanged: (x) => s.setVideoOption('settings', x),
+          height: o['height'] as int?,
+          onHeight: (h) => s.setVideoOption('height', h),
+        ),
         const Divider(),
         const Text('Size'),
         const SizedBox(height: 6),
@@ -411,6 +518,45 @@ class _RestoreState extends State<_Restore> {
             value: o['only_selected'] as bool,
             onChanged: (x) => s.setVideoOption('only_selected', x),
           ),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('File format'),
+          subtitle: Text(
+            '${export['codec'] == 'h265' ? 'H.265' : 'H.264'}  ·  '
+            '${export['bitrate_kbps'] != null ? '${export['bitrate_kbps']} kbit/s' : _qualities[export['quality']]}  ·  '
+            '${_rates[export['fps']]}${export['audio'] == 'none' ? '  ·  no sound' : ''}',
+          ),
+          children: [
+            _choice('Format', const {'h264': 'H.264, plays everywhere', 'h265': 'H.265, smaller, slower'}, 'codec'),
+            _choice('Quality', _qualities, 'quality'),
+            _choice('Data rate', const {
+              null: 'By quality',
+              2000: '2,000 kbit/s',
+              5000: '5,000 kbit/s',
+              10000: '10,000 kbit/s',
+              20000: '20,000 kbit/s',
+            }, 'bitrate_kbps'),
+            _choice('Frame rate', _rates, 'fps'),
+            _choice('Sound', const {'keep': 'Keep the original', 'none': 'No sound'}, 'audio'),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Save in: ${(export['folder'] as String).isEmpty ? 'results folder' : export['folder']}',
+                    style: muted,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    final dir = await getDirectoryPath();
+                    if (dir != null) _setExport('folder', dir);
+                  },
+                  child: const Text('Change'),
+                ),
+              ],
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
         for (final j in restores.take(3)) JobTile(job: j, state: s, compact: true),
       ],
@@ -433,6 +579,12 @@ class _RestoreState extends State<_Restore> {
         ),
         const SizedBox(height: 8),
         if (previewing?['error'] != null && !busy) SelectableText('Preview: ${previewing!['error']}'),
+        if (e != null)
+          Text(
+            'Needs up to ${((e['temp_gb'] as num) + (e['result_gb'] as num)).toStringAsFixed(1)} GB on disk '
+            '(${e['disk_free_gb']} GB free) and ${e['ram_gb']} GB of memory.',
+            style: short ? const TextStyle(color: warningColor) : muted,
+          ),
         if (per != null && v.previewOptions == s.videoOptionsKey(v))
           Text(
             'About ${longTime(per * frames)} for the ${chosen.length == 1 ? 'scene' : 'scenes'}, at the speed of this preview.',
@@ -466,7 +618,7 @@ class _ScenesState extends State<_Scenes> {
       if (!selected.remove(id)) selected.add(id);
     });
     Future<void> change(Json body) => attempt(context, () => s.changeScenes({'ids': selected.toList(), ...body}));
-    final muted = _muted(context);
+    final muted = mutedText(context);
 
     return _split(
       Column(
@@ -573,7 +725,7 @@ class _ScenesState extends State<_Scenes> {
               TextButton(
                 onPressed: () {
                   s.showFrame(chosen.first['start'] as int);
-                  s.go(framesPage);
+                  s.go(Place.frames);
                 },
                 child: const Text('Open frames'),
               ),
@@ -602,7 +754,7 @@ class _ScenesState extends State<_Scenes> {
             ),
         ],
         const SizedBox(height: 16),
-        FilledButton(onPressed: () => s.go(videoPage), child: const Text('Continue to restoration')),
+        FilledButton(onPressed: () => s.go(Place.video), child: const Text('Continue to restoration')),
       ],
     );
   }
@@ -707,14 +859,14 @@ class _FramesState extends State<_Frames> {
       ),
       [
         Text('Frame $n', style: Theme.of(context).textTheme.titleMedium),
-        Text('${v.time(n)}  ·  Scene ${scene + 1} of ${v.scenes.length}', style: _muted(context)),
+        Text('${v.time(n)}  ·  Scene ${scene + 1} of ${v.scenes.length}', style: mutedText(context)),
         const SizedBox(height: 14),
         FilledButton(
           onPressed: working ? null : () => work(() => s.editFrame(n)),
           child: const Text('Repair with photo tools'),
         ),
         const SizedBox(height: 6),
-        Text('Scratches, tears, faces and color, for this frame only.', style: _muted(context)),
+        Text('Scratches, tears, faces and color, for this frame only.', style: mutedText(context)),
         const Divider(height: 32),
         const Text('Damaged or missing frames'),
         const SizedBox(height: 8),
@@ -737,7 +889,7 @@ class _FramesState extends State<_Frames> {
         const SizedBox(height: 6),
         Text(
           'Makes new frames from the good ones before and after. For flashes, dirt and dropouts of at most 12 frames.',
-          style: _muted(context),
+          style: mutedText(context),
         ),
         if (working) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
         if (fixedHere)
@@ -751,7 +903,7 @@ class _FramesState extends State<_Frames> {
           child: const Text('Start a new scene here'),
         ),
         const SizedBox(height: 6),
-        Text('To give a part of a scene its own settings.', style: _muted(context)),
+        Text('To give a part of a scene its own settings.', style: mutedText(context)),
         if (v.fixed.isNotEmpty) ...[
           const Divider(height: 32),
           const Text('Repaired frames'),

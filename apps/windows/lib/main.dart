@@ -1,10 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_ui/shared_ui.dart';
 
 import 'app_state.dart';
 import 'backend.dart';
+import 'pages/editor_page.dart';
 import 'pages/pages.dart';
+import 'pages/projects_page.dart';
+import 'pages/settings_page.dart';
 import 'pages/photo_page.dart';
 import 'pages/video_pages.dart';
 
@@ -34,41 +38,28 @@ class RestoreAiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF3E8BFF),
-      brightness: Brightness.dark,
-      surface: const Color(0xFF14171D),
-      surfaceContainerLow: const Color(0xFF1D2129),
-    );
     return MaterialApp(
       title: 'RestoreAI Studio',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: scheme,
-        scaffoldBackgroundColor: scheme.surface,
-        cardTheme: const CardThemeData(elevation: 0, margin: EdgeInsets.zero),
-      ),
+      theme: restoreAiTheme(),
       home: ListenableBuilder(listenable: state, builder: (_, _) => Shell(state)),
     );
   }
 }
 
-/// Every page of the finished app. Pages that are not built yet name their phase.
-const _pages = <(IconData, String, int?)>[
-  (Icons.space_dashboard_outlined, 'Dashboard', null),
-  (Icons.auto_fix_high_outlined, 'Photo Restoration', null),
-  (Icons.palette_outlined, 'Photo Colorization', null),
-  (Icons.face_outlined, 'Face Restoration', null),
-  (Icons.photo_size_select_large_outlined, 'Photo Upscaling', null),
-  (Icons.movie_outlined, 'Video Restoration', null),
-  (Icons.view_timeline_outlined, 'Scene Editor', null),
-  (Icons.burst_mode_outlined, 'Frame Editor', null),
-  (Icons.graphic_eq_outlined, 'Audio Restoration', 4),
-  (Icons.memory_outlined, 'AI Model Manager', null),
-  (Icons.queue_outlined, 'Processing Queue', null),
-  (Icons.folder_outlined, 'Project Library', null),
-  (Icons.monitor_heart_outlined, 'Hardware Monitor', null),
-  (Icons.settings_outlined, 'Settings', null),
+/// The menu. Sections that are not built yet name their phase and cannot be opened.
+const _menu = <(IconData, String, Area?, int?)>[
+  (Icons.space_dashboard_outlined, 'Dashboard', Area.dashboard, null),
+  (Icons.auto_fix_high_outlined, 'Photo Restoration', Area.photo, null),
+  (Icons.movie_outlined, 'Video Restoration', Area.video, null),
+  (Icons.graphic_eq_outlined, 'Audio Restoration', null, 5),
+  (Icons.folder_outlined, 'Projects', Area.projects, null),
+  (Icons.memory_outlined, 'AI Models', Area.models, null),
+  (Icons.phonelink_outlined, 'Device Bridge', null, 7),
+  (Icons.cloud_outlined, 'Cloud', null, 9),
+  (Icons.queue_outlined, 'Jobs', Area.queue, null),
+  (Icons.monitor_heart_outlined, 'Hardware', Area.hardware, null),
+  (Icons.settings_outlined, 'Settings', Area.settings, null),
 ];
 
 class Shell extends StatelessWidget {
@@ -119,7 +110,7 @@ class Shell extends StatelessWidget {
                       padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
                       child: Text('RestoreAI Studio', style: Theme.of(context).textTheme.titleLarge),
                     ),
-                    for (final (i, (icon, label, phase)) in _pages.indexed)
+                    for (final (icon, label, section, phase) in _menu)
                       ListTile(
                         dense: true,
                         horizontalTitleGap: 10,
@@ -129,13 +120,13 @@ class Shell extends StatelessWidget {
                         title: Text(label),
                         trailing: phase != null
                             ? Text('Phase $phase')
-                            : label == 'Processing Queue' && running > 0
+                            : section == Area.queue && running > 0
                             ? Badge(label: Text('$running'))
                             : null,
                         enabled: phase == null,
-                        selected: state.page == i,
+                        selected: state.page.section == section,
                         selectedTileColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.16),
-                        onTap: () => state.go(i),
+                        onTap: () => state.openSection(section!),
                       ),
                   ],
                 ),
@@ -143,24 +134,68 @@ class Shell extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: switch (_pages[state.page].$2) {
-              'Photo Restoration' => PhotoPage(state, PhotoTool.restore, key: ValueKey(('restore', state.mediaId))),
-              'Photo Colorization' => PhotoPage(state, PhotoTool.colorize, key: ValueKey(('color', state.mediaId))),
-              'Face Restoration' => PhotoPage(state, PhotoTool.faces, key: ValueKey(('faces', state.mediaId))),
-              'Video Restoration' => VideoPage(state, VideoTool.restore, key: ValueKey(('video', state.videoId))),
-              'Scene Editor' => VideoPage(state, VideoTool.scenes, key: ValueKey(('scenes', state.videoId))),
-              'Frame Editor' => VideoPage(state, VideoTool.frames, key: ValueKey(('frames', state.videoId))),
-              'Photo Upscaling' => PhotoPage(state, PhotoTool.upscale, key: ValueKey(('upscale', state.mediaId))),
-              'AI Model Manager' => ModelsPage(state),
-              'Processing Queue' => QueuePage(state),
-              'Project Library' => ProjectsPage(state),
-              'Hardware Monitor' => HardwarePage(state),
-              'Settings' => SettingsPage(state),
-              _ => DashboardPage(state),
-            },
+            child: Column(
+              children: [
+                if (state.notice != null)
+                  MaterialBanner(
+                    content: Text(state.notice!),
+                    actions: [TextButton(onPressed: state.closeNotice, child: const Text('Close'))],
+                  ),
+                Expanded(child: _page(context)),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _page(BuildContext context) {
+    Widget photo(PhotoTool tool) => PhotoPage(state, tool, key: ValueKey((tool, state.mediaId)));
+    Widget video(VideoTool tool) => VideoPage(state, tool, key: ValueKey((tool, state.videoId)));
+    final page = switch (state.page) {
+      Place.dashboard => DashboardPage(state),
+      Place.restore => photo(PhotoTool.restore),
+      Place.colorize => photo(PhotoTool.colorize),
+      Place.faces => photo(PhotoTool.faces),
+      Place.upscale => photo(PhotoTool.upscale),
+      Place.edit => PhotoEditorPage(state, key: ValueKey(('edit', state.mediaId))),
+      Place.video => video(VideoTool.restore),
+      Place.scenes => video(VideoTool.scenes),
+      Place.frames => video(VideoTool.frames),
+      Place.projects => ProjectsPage(state),
+      Place.models => ModelsPage(state),
+      Place.queue => QueuePage(state),
+      Place.hardware => HardwarePage(state),
+      Place.settings => SettingsPage(state),
+    };
+    final tabs = Place.values.where((p) => p.section == state.page.section).toList();
+    if (tabs.length == 1) return page;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
+          child: Row(
+            children: [
+              for (final t in tabs)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: TextButton(
+                    key: ValueKey(t),
+                    style: TextButton.styleFrom(
+                      backgroundColor: t == state.page
+                          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.16)
+                          : null,
+                    ),
+                    onPressed: () => state.go(t),
+                    child: Text(t.label),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(child: page),
+      ],
     );
   }
 }

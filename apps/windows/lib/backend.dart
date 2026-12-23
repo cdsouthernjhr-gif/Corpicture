@@ -3,13 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_core/shared_core.dart';
 
-class ApiException implements Exception {
-  ApiException(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
+typedef ApiException = AppException;
 
 /// Calls the local backend. Tests replace it with a fake.
 abstract class Api {
@@ -39,7 +35,11 @@ class HttpApi implements Api {
     if (res.statusCode < 400) return data;
     final detail = data is Map ? data['detail'] : null;
     if (detail is List && detail.isNotEmpty) throw ApiException('${detail.first['loc'].last}: ${detail.first['msg']}');
-    throw ApiException('${detail ?? 'The backend answered with error ${res.statusCode}.'}');
+    throw ApiException(
+      '${detail ?? 'The backend answered with error ${res.statusCode}.'}',
+      code: data is Map ? data['code'] as String? : null,
+      fix: data is Map && data['code'] != 'INVALID_INPUT' && data['code'] != 'BUSY' ? data['fix'] as String? : null,
+    );
   }
 
   @override

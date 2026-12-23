@@ -1,0 +1,14 @@
+name: restoreai_database
+description: The SQLite schema. Python reads migrations/ directly; the Android app gets the same files as assets.
+publish_to: none
+version: 0.2.0
+environment:
+  sdk: ^3.14.4
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  assets:
+    - migrations/0001_foundation.sql
+    - migrations/0002_video.sql
+    - migrations/0003_portable_projects.sql

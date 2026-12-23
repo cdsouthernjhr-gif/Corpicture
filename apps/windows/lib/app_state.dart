@@ -3,15 +3,72 @@ import 'dart:convert';
 import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_core/shared_core.dart';
 
 import 'backend.dart';
 
-typedef Json = Map<String, dynamic>;
+export 'package:shared_core/shared_core.dart' show Json;
 
 List<Json> _list(dynamic v) => (v as List).cast<Json>();
 
-/// Positions in the menu, for buttons that open a tool.
-const restorePage = 1, colorizePage = 2, facePage = 3, upscalePage = 4, videoPage = 5, framesPage = 7;
+/// Every page of the app. Pages of the same section share one entry in the menu.
+enum Place {
+  dashboard('Dashboard', Area.dashboard),
+  restore('Restore', Area.photo),
+  colorize('Color', Area.photo),
+  faces('Faces', Area.photo),
+  upscale('Upscale', Area.photo),
+  edit('Edit', Area.photo),
+  video('Restore', Area.video),
+  scenes('Scenes', Area.video),
+  frames('Frames', Area.video),
+  projects('Projects', Area.projects),
+  models('AI Models', Area.models),
+  queue('Jobs', Area.queue),
+  hardware('Hardware', Area.hardware),
+  settings('Settings', Area.settings);
+
+  const Place(this.label, this.section);
+  final String label;
+  final Area section;
+}
+
+enum Area { dashboard, photo, video, projects, models, queue, hardware, settings }
+
+/// What the user did in the photo editor, with undo and redo.
+class EditHistory {
+  static const plain = <String, dynamic>{
+    'crop': null,
+    'rotate': 0,
+    'exposure': 0.0,
+    'brightness': 0.0,
+    'contrast': 0.0,
+    'auto_white_balance': false,
+    'temperature': 0.0,
+    'tint': 0.0,
+    'saturation': 0.0,
+    'sharpness': 0.0,
+    'denoise': 0.0,
+  };
+  final _steps = <Json>[plain];
+  int _at = 0;
+
+  Json get now => _steps[_at];
+  bool get canUndo => _at > 0;
+  bool get canRedo => _at < _steps.length - 1;
+  bool get changed => jsonEncode(now) != jsonEncode(plain);
+
+  void add(Json step) {
+    if (jsonEncode(step) == jsonEncode(now)) return;
+    _steps
+      ..removeRange(_at + 1, _steps.length)
+      ..add(step);
+    _at++;
+  }
+
+  void undo() => _at--;
+  void redo() => _at++;
+}
 
 /// One brush stroke in photo pixels. The backend draws the same strokes.
 class Stroke {
@@ -62,6 +119,15 @@ const _sceneSettings = <String, dynamic>{
   'colorize': 0,
 };
 
+const _export = <String, dynamic>{
+  'codec': 'h264',
+  'quality': 'high',
+  'bitrate_kbps': null,
+  'fps': null,
+  'audio': 'keep',
+  'folder': '',
+};
+
 /// The open video with its scenes, and what the user chose for it.
 class VideoData {
   VideoData(this.id);
@@ -72,7 +138,15 @@ class VideoData {
   List<int> fixed = [];
   int frame = 0;
   int revision = 0; // goes up when a frame was repaired, so pictures are loaded again
-  Json options = {'settings': _sceneSettings, 'height': null, 'fps_factor': 1, 'only_selected': false};
+  Json options = {
+    'settings': _sceneSettings,
+    'height': null,
+    'fps_factor': 1,
+    'only_selected': false,
+    'export': _export,
+  };
+  Json? estimate; // disk space and memory for the current options
+  String? estimateFor;
   int? previewFrame;
   String? previewOptions;
 
@@ -96,7 +170,9 @@ class AppState extends ChangeNotifier {
   Api? api;
   String? fatal;
   bool ready = false;
-  int page = 0;
+  Place page = Place.dashboard;
+  final _last = <Area, Place>{}; // the tab that was open in each section
+  String? notice; // something the user must know after the start
 
   List<Json> jobs = [], projects = [], models = [];
   Json hardware = {}, stats = {}, settings = {};
@@ -108,6 +184,7 @@ class AppState extends ChangeNotifier {
   final _thumbs = <(int, int, int), Future<String?>>{};
   Map<int, Completer<String?>> _wanted = {};
   final _marks = <int, DamageMarks>{};
+  final _edits = <int, EditHistory>{};
   bool recolor = false; // the colorization page shows the manual tool
   Timer? _timer;
   bool _disposed = false;
@@ -118,6 +195,7 @@ class AppState extends ChangeNotifier {
     _ => null,
   };
   DamageMarks marksFor(int id) => _marks.putIfAbsent(id, DamageMarks.new);
+  EditHistory editsFor(int id) => _edits.putIfAbsent(id, EditHistory.new);
   Json? modelById(String id) => models.where((m) => m['id'] == id).firstOrNull;
   Json? get activeJob => jobs.where((j) => j['status'] == 'running').firstOrNull;
   bool get busy => jobs.any((j) => j['status'] == 'running' || j['status'] == 'queued');
@@ -126,6 +204,7 @@ class AppState extends ChangeNotifier {
     this.api = api;
     // Listen first, so no change between loading and listening is lost.
     api.events().listen(_onEvent, onError: (Object e) => fail('$e'), onDone: () => fail('The backend stopped.'));
+    notice = ((await api.send('GET', '/health')) as Json?)?['notice'] as String?;
     await refresh();
     ready = true;
     _changed();
@@ -232,8 +311,58 @@ class AppState extends ChangeNotifier {
 
   void marksChanged() => _changed();
 
-  void go(int index) {
-    page = index;
+  void go(Place place) {
+    page = place;
+    _last[place.section] = place;
+    _changed();
+  }
+
+  void openSection(Area section) => go(_last[section] ?? Place.values.firstWhere((p) => p.section == section));
+
+  void closeNotice() {
+    notice = null;
+    _changed();
+  }
+
+  Future<Json> editPreview(int id, Json params) async =>
+      await api!.send('POST', '/media/$id/edit/preview', params) as Json;
+
+  Future<Json> storage() async => await api!.send('GET', '/storage') as Json;
+
+  Future<void> importProject(String path, {bool asCopy = false}) async {
+    final p = await api!.send('POST', '/projects/import', {'path': path, 'as_copy': asCopy}) as Json;
+    await openProject(p['id'] as int);
+    jobs = _list(await api!.send('GET', '/jobs'));
+    _changed();
+  }
+
+  Future<void> removeMedia(int id) async {
+    await api!.send('DELETE', '/media/$id');
+    if (mediaId == id) mediaId = null;
+    if (videoId == id) videoId = null;
+    await _loadProjects();
+  }
+
+  Future<void> pauseInstall(String id) => api!.send('POST', '/models/$id/pause');
+
+  Future<String> verifyModel(String id) async {
+    models = _list(await api!.send('POST', '/models/$id/verify'));
+    _changed();
+    return 'The file is intact.';
+  }
+
+  /// Space and memory for the current options. Asked once per change.
+  Future<void> estimateVideo() async {
+    final v = video!, key = videoOptionsKey(v);
+    if (v.estimateFor == key) return;
+    v.estimateFor = key;
+    try {
+      final e = await api!.send('POST', '/media/${v.id}/estimate', v.options) as Json?;
+      if (v.estimateFor == key) v.estimate = e;
+    } catch (e) {
+      v.estimate = null; // for example: every scene is left out
+      debugPrint('estimate: $e');
+    }
     _changed();
   }
 
@@ -385,7 +514,7 @@ class AppState extends ChangeNotifier {
     final m = await api!.send('POST', '/media/$videoId/frames/$n/edit') as Json;
     await _loadProjects();
     selectMedia(m['id'] as int);
-    go(restorePage);
+    go(Place.restore);
   }
 
   /// Puts a repaired picture back into its video.
@@ -394,7 +523,7 @@ class AppState extends ChangeNotifier {
     await selectVideo(m['frame_of'] as int);
     await fixFrames({'start': n, 'end': n + 1, 'path': path});
     showFrame(n);
-    go(framesPage);
+    go(Place.frames);
   }
 
   /// Everything a time estimate depends on.

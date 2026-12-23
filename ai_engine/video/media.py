@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..core.imaging import JobError
+from ..core.errors import JobError
 
 FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 LEAD = 3  # seconds decoded before the wanted frame, for files with imprecise seeking
@@ -42,18 +42,18 @@ def probe(path):
     video = next((s for s in streams if ": Video:" in s and "attached pic" not in s), None)
     length = re.search(r"Duration: (\d+):(\d+):([\d.]+)(?:, start: (-?[\d.]+))?", text)
     if not video or not length:
-        raise JobError("This is not a video the app can read.")
+        raise JobError("This is not a video the app can read.", "UNSUPPORTED_FILE")
     line = video.split("\n")[0]
     size = re.search(r", (\d{2,5})x(\d{2,5})", line)
     fps = re.search(r"([\d.]+k?) fps", line)
     tbr = re.search(r"([\d.]+k?) tbr", line)
     if not size or not (fps or tbr):
-        raise JobError("The size or frame rate of this video is unknown.")
+        raise JobError("The size or frame rate of this video is unknown.", "UNSUPPORTED_FILE")
     rate = _rate((fps or tbr)[1])
     if tbr and fps and abs(float(_rate(tbr[1])) / float(rate) - 1) < 0.05:
         rate = _rate(tbr[1])  # the average of a variable-rate file is a little below its real rate
     if not 1 <= rate <= 240:
-        raise JobError(f"The frame rate of this video ({float(rate):g}) is not supported.")
+        raise JobError(f"The frame rate of this video ({float(rate):g}) is not supported.", "UNSUPPORTED_FILE")
     w, h = int(size[1]), int(size[2])
     sar = re.search(r"SAR (\d+):(\d+)", line)
     if sar and int(sar[1]) and int(sar[2]):
@@ -102,7 +102,7 @@ def read(path, info, start, count, size=None, filters=(), step=1, preroll=0):
             if not got and count:
                 err.seek(0)
                 detail = err.read().decode("utf-8", "replace").strip()[-300:]
-                raise JobError(f"No picture could be read at {begin:.1f} s. {detail}")
+                raise JobError(f"No picture could be read at {begin:.1f} s. {detail}", "FILE_DAMAGED")
         finally:
             p.stdout.close()
             p.kill()
@@ -112,16 +112,16 @@ def read(path, info, start, count, size=None, filters=(), step=1, preroll=0):
 class Writer:
     """Encodes frames to one H.264 part. Parts have the same settings, so they join without re-encoding."""
 
-    def __init__(self, path, size, out_size, fps, filters=()):
+    def __init__(self, path, size, out_size, fps, filters=(), export=None):
         self.path, fps = Path(path), Fraction(fps)
         w, h = size
         chain = [f"scale={out_size[0]}:{out_size[1]}:flags=lanczos+accurate_rnd:out_color_matrix=bt709:out_range=tv",
                  *filters, "format=yuv420p"]
         self.err = tempfile.TemporaryFile()
+        coding = encoder(export or {})
         self.p = subprocess.Popen(
             [ffmpeg(), "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
-             "-r", str(fps), "-i", "-", "-vf", ",".join(chain), "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
-             "-bf", "0", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+             "-r", str(fps), "-i", "-", "-vf", ",".join(chain), *coding, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
              "-color_range", "tv", "-video_track_timescale", str(timescale(fps)), "-f", "mp4", str(self.path)],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.err, creationflags=FLAGS)
 
@@ -135,7 +135,7 @@ class Writer:
         self.p.kill()
         self.p.wait()
         self.err.seek(0)
-        raise JobError("The video could not be written: " + self.err.read().decode("utf-8", "replace").strip()[-300:])
+        raise JobError("The video could not be written: " + self.err.read().decode("utf-8", "replace").strip()[-300:], "FFMPEG_FAILED")
 
     def close(self):
         try:
@@ -152,6 +152,22 @@ class Writer:
         self.err.close()
 
 
+CRF = {"libx264": {"high": 17, "standard": 21, "small": 26}, "libx265": {"high": 20, "standard": 24, "small": 29}}
+
+
+def encoder(export):
+    """Encoder settings. No B-frames, so that parts join without a gap."""
+    h265 = export.get("codec") == "h265"
+    name = "libx265" if h265 else "libx264"
+    out = ["-c:v", name, "-preset", "veryfast", "-bf", "0"]
+    if h265:
+        out += ["-x265-params", "bframes=0:log-level=error", "-tag:v", "hvc1"]  # hvc1: Apple and Windows players need it
+    kbps = export.get("bitrate_kbps")
+    if kbps:
+        return out + ["-b:v", f"{kbps}k", "-maxrate", f"{kbps * 3 // 2}k", "-bufsize", f"{kbps * 2}k"]
+    return out + ["-crf", str(CRF[name][export.get("quality") or "high"])]
+
+
 def timescale(fps):
     fps = Fraction(fps)
     return fps.numerator * (1 if fps.numerator >= 1000 else 1000)
@@ -161,7 +177,7 @@ def run_ffmpeg(args):
     p = subprocess.run([ffmpeg(), "-v", "error", "-nostdin", "-y", *map(str, args)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", creationflags=FLAGS)
     if p.returncode:
-        raise JobError(f"FFmpeg failed: {p.stderr.strip()[-400:]}")
+        raise JobError(f"FFmpeg failed: {p.stderr.strip()[-400:]}", "FFMPEG_FAILED")
 
 
 def count_frames(path):
@@ -172,7 +188,7 @@ def count_frames(path):
     return int(found[-1]) if found else 0
 
 
-def join(parts, source, info, spans, target, folder):
+def join(parts, source, info, spans, target, folder, h265=False):
     """Joins the parts and adds the sound. spans: the source seconds shown, or None for the whole video."""
     listing = Path(folder) / "parts.txt"
     listing.write_text("".join(f"file '{Path(p).name}'\n" for p in parts), encoding="utf-8")
@@ -193,4 +209,4 @@ def join(parts, source, info, spans, target, folder):
             cmd += ["-/filter_complex", script, "-map", "0:v:0", "-map", "[out]", "-c:a", "aac", "-b:a", "192k"]
     else:
         cmd += ["-map", "0:v:0"]
-    run_ffmpeg([*cmd, "-c:v", "copy", "-movflags", "+faststart", "-f", "mp4", target])
+    run_ffmpeg([*cmd, "-c:v", "copy", *(["-tag:v", "hvc1"] if h265 else []), "-movflags", "+faststart", "-f", "mp4", target])

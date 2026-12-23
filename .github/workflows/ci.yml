@@ -26,7 +26,10 @@ jobs:
           RESTOREAI_TEST_DOWNLOADS: '1'  # also test installing and running LaMa and DDColor
         run: |
           .venv\Scripts\python -m pip install -q pytest pytest-xdist httpx scikit-image
-          .venv\Scripts\python -m pytest -v tests -n 4 --dist worksteal --durations=5 -o faulthandler_timeout=100
+          .venv\Scripts\python -m pytest -v tests -n 4 --dist worksteal -k "not test_real_" --durations=5 -o faulthandler_timeout=100
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The large models need the whole machine, so they run one at a time.
+          .venv\Scripts\python -m pytest -v tests -k "test_real_" --durations=5 -o faulthandler_timeout=100
   app:
     runs-on: windows-latest
     timeout-minutes: 30

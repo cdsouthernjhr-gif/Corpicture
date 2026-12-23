@@ -1,5 +1,6 @@
 """Restores a video scene by scene, in short parts, so it can stop and continue at any time."""
 import json
+import math
 import os
 import shutil
 import time
@@ -11,7 +12,8 @@ import numpy as np
 from PIL import Image
 
 from . import media as video
-from ..core.imaging import JobError, free_name, load_image
+from ..core.errors import JobError
+from ..core.imaging import free_name, load_image
 
 ENHANCE, COLORIZE = "realesr-general-x4v3", "ddcolor-tiny-fp16"
 PART_AI, PART = 60, 750  # frames per part; a stopped job repeats at most one part
@@ -238,7 +240,7 @@ def frames(sessions, job, scene, start, end, m, colors, check):
     # The very last frames can be missing in damaged files.
     if i < end:
         if end - i > 5:
-            raise JobError(f"The video ends early or is damaged at {float(i / Fraction(info['fps'])):.1f} s.")
+            raise JobError(f"The video ends early or is damaged at {float(i / Fraction(info['fps'])):.1f} s.", "FILE_DAMAGED")
         for _ in range(end - i):
             yield frame
 
@@ -263,7 +265,7 @@ def run(sessions, job, progress, check):
     info, factor = p["info"], p["fps_factor"]
     st = source.stat()
     if [st.st_size, st.st_mtime_ns] != p["stamp"]:
-        raise JobError("The video file has changed since this job was created. Start a new job.")
+        raise JobError("The video file has changed since this job was created. Start a new job.", "FILE_CHANGED")
     sessions, size = _sessions(sessions), output_size(info, p.get("height"))
     fps = Fraction(info["fps"]) * factor
     parts = []
@@ -273,6 +275,15 @@ def run(sessions, job, progress, check):
         for a in range(scene["start"], scene["end"], length):
             parts.append((scene, a, min(a + length, scene["end"])))
     total, done, measured = sum(b - a for _, a, b in parts), 0, (None, None)
+    export = p.get("export") or {}
+    out_fps = Fraction(export["fps"]) if export.get("fps") else fps
+    ratio = out_fps / fps
+
+    def copies(n):
+        """How often picture n of the finished sequence is shown at the chosen frame rate."""
+        return math.ceil((n + 1) * ratio) - math.ceil(n * ratio)
+
+    expected = math.ceil(total * factor * ratio)
     progress(0, total)
     files = []
     for n, (scene, a, b) in enumerate(parts):
@@ -280,7 +291,7 @@ def run(sessions, job, progress, check):
         files.append(path)
         if not path.exists():
             if shutil.disk_usage(folder).free < 1024**3:
-                raise JobError("Stopped: less than 1 GB of disk space is left. Free some space and resume the job.")
+                raise JobError("Stopped: less than 1 GB of disk space is left. Free some space and resume the job.", "INSUFFICIENT_STORAGE")
             s, colors = scene["settings"], None
             if s and (s["fade"] or s["deflicker"] or s["stabilize"]) and measured[0] is not scene:
                 measured = (scene, measure(source, info, scene, check, p["frames"]))
@@ -290,26 +301,34 @@ def run(sessions, job, progress, check):
                                 np.load(before) if a > scene["start"] and before.exists() else None)
             part = folder / "current.mp4"
             in_size = size if s and s["enhance"] else (info["width"], info["height"])
-            out = video.Writer(part, in_size, size, fps, _finish(s))
+            out = video.Writer(part, in_size, size, out_fps, _finish(s), export)
+            shown = done * factor
+
+            def show(picture):
+                nonlocal shown
+                for _ in range(copies(shown)):
+                    out.write(picture)
+                shown += 1
+
             try:
                 stop = b + 1 if factor > 1 and b < scene["end"] else b  # one more, to have something to move towards
                 held, count = None, 0
                 for frame in frames(sessions, job, scene, a, stop, measured[1] or {}, colors, check):
                     if factor > 1:
                         if held is not None:
-                            out.write(held)
-                            out.write(interpolate(held, frame))
+                            show(held)
+                            show(interpolate(held, frame))
                         held = frame
                     else:
-                        out.write(frame)
+                        show(frame)
                     count += 1
                     if count <= b - a:
                         progress(done + count, total)
                     if colors and count == b - a:
                         np.savez(state, ab=colors.ab, gray=colors.gray)
                 if factor > 1 and stop == b:
-                    out.write(held)
-                    out.write(held)
+                    show(held)
+                    show(held)
                 out.close()
             except BaseException:
                 out.abort()
@@ -326,10 +345,16 @@ def run(sessions, job, progress, check):
     spans = None if whole else [(float(s["start"] / rate), float(s["end"] / rate)) for s in p["scenes"]]
     side = out_dir / f".job-{job['id']}.part"
     try:
-        video.join(files, source, info, spans, side, folder)
+        sound = info if export.get("audio", "keep") == "keep" else {**info, "audio": None}
+        video.join(files, source, sound, spans, side, folder, export.get("codec") == "h265")
         written = video.count_frames(side)
-        if written != total * factor:
-            raise JobError(f"The finished video has {written} frames instead of {total * factor}. It was not saved.")
+        if written != expected:
+            raise JobError(f"The finished video has {written} frames instead of {expected}. It was not saved.", "OUTPUT_INVALID")
+        seconds, length = float(expected / out_fps), video.probe(side)["duration"]
+        longest = max(seconds, info["duration"]) if whole else seconds  # copied sound can outlast the picture
+        if not seconds - 1 <= length <= longest + 1:
+            raise JobError(f"Picture and sound do not have the same length ({length:.1f} s instead of {seconds:.1f} s). "
+                           "The video was not saved.", "OUTPUT_INVALID")
         final = free_name(out_dir, f"{source.stem}_restored", ".mp4")
         os.replace(side, final)
     finally:
@@ -376,7 +401,7 @@ def rebuild(source, info, start, end, target):
         except JobError:
             pass
     if before is None and after is None:
-        raise JobError("There is no good frame next to these frames.")
+        raise JobError("There is no good frame next to these frames.", "NOTHING_TO_DO")
     out = {}
     for n in range(start, end):
         if before is None or after is None:

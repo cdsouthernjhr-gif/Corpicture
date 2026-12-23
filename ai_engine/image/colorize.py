@@ -22,6 +22,10 @@ def run(session, job, progress, check):
     ab = session.run(None, {"input": gray.transpose(2, 0, 1)[None]})[0][0].transpose(1, 2, 0)
     check()
     progress(1, 2)
+    if p["saturation"]:
+        # Weak colors change more than strong ones, so skin does not turn orange.
+        chroma = np.hypot(ab[..., 0], ab[..., 1])[..., None]
+        ab = ab * (1 + p["saturation"] * np.clip(1 - chroma / 70, 0.15, 1))
     ab = ab * p["strength"]
     ab[..., 1] += p["warmth"] * 12  # blue to yellow
     ab = cv2.resize(ab.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)

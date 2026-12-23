@@ -4,31 +4,38 @@ import asyncio
 import base64
 import io
 import json
-import shutil
+import logging
+import logging.handlers
 import secrets
+import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from starlette.exceptions import HTTPException as AnyHTTPException
+from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from ai_engine.core.clock import now
-from ai_engine.core.imaging import JobError, load_image
-from ai_engine.image import faces, repair
+from ai_engine.core.errors import JobError, explain
+from ai_engine.core.imaging import load_image
+from ai_engine.image import edit, faces, repair, upscale
 from ai_engine.model_manager.store import ModelError, ModelStore
 from ai_engine.video import media as video
 
 from ..processing import hardware
 from ..processing.jobs import JobQueue
+from ..storage import portable
 from ..storage import settings as settings_mod
-from ..storage.db import Database
+from ..storage.db import open_database
 from ..storage.temp import GB
 from .video_routes import add_video_routes
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
 
@@ -56,6 +63,9 @@ class Stroke(BaseModel):
 
 class UpscaleParams(BaseModel):
     scale: int = Field(4, ge=1, le=4)  # 1 cleans the photo and keeps its size
+    width: int | None = Field(None, ge=16, le=16384)  # a target size, instead of scale
+    height: int | None = Field(None, ge=16, le=16384)
+    keep_aspect: bool = True
 
 
 class RepairParams(BaseModel):
@@ -66,6 +76,7 @@ class RepairParams(BaseModel):
 
 class ColorizeParams(BaseModel):
     strength: float = Field(0.8, ge=0, le=1.5)
+    saturation: float = Field(0, ge=-1, le=1)
     warmth: float = Field(0, ge=-1, le=1)
 
 
@@ -83,18 +94,59 @@ class TintParams(BaseModel):
     strokes: list[ColorStroke] = Field([], max_length=2000)
 
 
-PARAMS = {"photo_upscale": UpscaleParams, "photo_repair": RepairParams, "photo_colorize": ColorizeParams,
+class EditParams(BaseModel):
+    crop: list[float] | None = Field(None, min_length=4, max_length=4)  # x, y, width, height in pixels of the turned photo
+    rotate: int = Field(0, ge=0, le=270, multiple_of=90)
+    exposure: float = Field(0, ge=-3, le=3)  # stops
+    brightness: float = Field(0, ge=-1, le=1)
+    contrast: float = Field(0, ge=-1, le=1)
+    auto_white_balance: bool = False
+    temperature: float = Field(0, ge=-1, le=1)
+    tint: float = Field(0, ge=-1, le=1)
+    saturation: float = Field(0, ge=-1, le=1)
+    sharpness: float = Field(0, ge=0, le=1)
+    denoise: float = Field(0, ge=0, le=1)
+
+
+PARAMS = {"photo_edit": EditParams, "photo_upscale": UpscaleParams, "photo_repair": RepairParams, "photo_colorize": ColorizeParams,
           "photo_face": FaceParams, "photo_tint": TintParams}
 
 
 class JobIn(BaseModel):
     media_id: int
-    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize|photo_face|photo_tint)$")
+    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize|photo_face|photo_tint|photo_edit)$")
     params: dict = {}
 
 
 class ExportIn(BaseModel):
     path: str
+
+
+class ImportIn(BaseModel):
+    path: str
+    as_copy: bool = False
+
+
+CODE_OF_STATUS = {404: "NOT_FOUND", 409: "BUSY", 422: "INVALID_INPUT", 400: "INVALID_INPUT", 415: "UNSUPPORTED_FILE"}
+STATUS_OF_CODE = {"PROJECT_CONFLICT": 409, "BUSY": 409, "UNSUPPORTED_FILE": 415, "NOT_FOUND": 404}
+
+
+def start_log(data):
+    """Technical details for finding problems. Job numbers only: no file names of the user, no token."""
+    folder = data / "logs"
+    folder.mkdir(exist_ok=True)
+    for old in log.handlers[:]:
+        log.removeHandler(old)
+        old.close()
+    handler = logging.handlers.RotatingFileHandler(folder / "restoreai.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    return handler
+
+
+def folder_size(path):
+    return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file()) if Path(path).exists() else 0
 
 
 class Events:
@@ -115,7 +167,11 @@ class Events:
 
 def create_app(data, token, scan_on_start=True):
     data = Path(data)
-    db = Database(data / "restoreai.db")
+    handler = start_log(data)
+    db, notice = open_database(data)
+    if notice:
+        log.error(notice)
+    log.info("started, version %s", VERSION)
     events = Events()
     hw = hardware.HardwareService(db, events.publish)
     models = ModelStore(db, data, events.publish)
@@ -137,11 +193,30 @@ def create_app(data, token, scan_on_start=True):
         yield
         await asyncio.to_thread(queue.stop)
         db.close()
+        log.removeHandler(handler)
+        handler.close()
 
     app = FastAPI(title="RestoreAI Studio", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url=None)
     app.state.queue, app.state.db, app.state.models = queue, db, models
     auth = [Depends(require_token)]
+
+    @app.exception_handler(JobError)
+    def job_error(_, e):
+        return JSONResponse({"detail": str(e), **explain(e.code)}, STATUS_OF_CODE.get(e.code, 400))
+
+    @app.exception_handler(AnyHTTPException)
+    def http_error(_, e):
+        code = CODE_OF_STATUS.get(e.status_code)
+        return JSONResponse({"detail": e.detail, **(explain(code) if code else {})}, e.status_code)
+
+    @app.exception_handler(Exception)
+    def unexpected(request, e):
+        log.error("%s %s", request.method, request.scope["route"].path if "route" in request.scope else "?", exc_info=e)
+        return JSONResponse({"detail": f"Unexpected error ({type(e).__name__}).", **explain("PROCESSING_FAILED")}, 500)
+
+    def touch(pid):
+        db.execute("UPDATE projects SET updated_at=?, version=version+1 WHERE id=?", now(), pid)
 
     def project_or_404(project_id):
         return found(db.one("SELECT * FROM projects WHERE id=?", project_id), "project")
@@ -153,7 +228,7 @@ def create_app(data, token, scan_on_start=True):
 
     @app.get("/health", dependencies=auth)
     def health():
-        return {"ok": True, "version": VERSION}
+        return {"ok": True, "version": VERSION, "notice": notice}
 
     # hardware
     @app.get("/hardware", dependencies=auth)
@@ -175,6 +250,15 @@ def create_app(data, token, scan_on_start=True):
     def clean_temp():
         return {"freed_gb": round(queue.clean_temp() / GB, 2)}
 
+    @app.get("/storage", dependencies=auth)
+    def storage_use():
+        """Size of everything the app keeps. Reads many folders, so only when the user asks."""
+        store, out = queue.store(), Path(settings_mod.load(db).output_dir or data / "output")
+        sizes = {"results": sum(folder_size(p) for p in out.glob("project-*")), "models": folder_size(data / "models"),
+                 "temporary": store.used(), "previews": folder_size(data / "video"),
+                 "backups": folder_size(data / "backups"), "logs": folder_size(data / "logs")}
+        return {"folder": str(data), "logs": str(data / "logs"), "mb": {k: round(v / 1e6, 1) for k, v in sizes.items()}}
+
     @app.get("/models", dependencies=auth)
     def get_models():
         return models.listing()
@@ -187,6 +271,14 @@ def create_app(data, token, scan_on_start=True):
         except ModelError as e:
             raise HTTPException(409, str(e))
         return models.listing()
+
+    @app.post("/models/{mid}/pause", dependencies=auth)
+    def pause_model(mid: str):
+        return model_action(mid, models.pause)
+
+    @app.post("/models/{mid}/verify", dependencies=auth)
+    def verify_model(mid: str):
+        return model_action(mid, models.verify)
 
     @app.post("/models/{mid}/install", dependencies=auth, status_code=202)
     def install_model(mid: str):
@@ -226,30 +318,31 @@ def create_app(data, token, scan_on_start=True):
 
     @app.post("/projects", dependencies=auth, status_code=201)
     def create_project(body: ProjectIn):
-        pid = db.execute("INSERT INTO projects (name, notes, created_at, updated_at) VALUES (?,?,?,?)",
-                         body.name.strip(), body.notes, now(), now())
+        pid = db.execute("INSERT INTO projects (uid, name, notes, created_at, updated_at) VALUES (?,?,?,?,?)",
+                         secrets.token_hex(16), body.name.strip(), body.notes, now(), now())
         return project_or_404(pid)
 
     @app.get("/projects/{pid}", dependencies=auth)
     def get_project(pid: int):
         return {**project_or_404(pid),
-                "media": db.all("SELECT * FROM media_files WHERE project_id=? ORDER BY id", pid),
+                "media": [{**m, "missing": not Path(m["path"]).is_file()} for m in
+                          db.all("SELECT * FROM media_files WHERE project_id=? ORDER BY id", pid)],
                 "jobs": [queue.get(r["id"]) for r in
                          db.all("SELECT id FROM restoration_jobs WHERE project_id=? ORDER BY id DESC", pid)]}
 
     @app.put("/projects/{pid}", dependencies=auth)
     def update_project(pid: int, body: ProjectIn):
         project_or_404(pid)
-        db.execute("UPDATE projects SET name=?, notes=?, updated_at=? WHERE id=?",
-                   body.name.strip(), body.notes, now(), pid)
+        db.execute("UPDATE projects SET name=?, notes=? WHERE id=?", body.name.strip(), body.notes, pid)
+        touch(pid)
         return project_or_404(pid)
 
     @app.post("/projects/{pid}/duplicate", dependencies=auth, status_code=201)
     def duplicate_project(pid: int):
         p = project_or_404(pid)
         with db.transaction():
-            new = db.execute("INSERT INTO projects (name, notes, created_at, updated_at) VALUES (?,?,?,?)",
-                             f"{p['name']} (copy)", p["notes"], now(), now())
+            new = db.execute("INSERT INTO projects (uid, name, notes, created_at, updated_at) VALUES (?,?,?,?,?)",
+                             secrets.token_hex(16), f"{p['name']} (copy)", p["notes"], now(), now())
             db.execute("INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at, info) "
                        "SELECT ?, path, kind, size_bytes, width, height, ?, info FROM media_files WHERE project_id=?",
                        new, now(), pid)
@@ -271,12 +364,7 @@ def create_app(data, token, scan_on_start=True):
 
     @app.post("/projects/{pid}/export", dependencies=auth)
     def export_project(pid: int, body: ExportIn):
-        p, path = get_project(pid), Path(body.path)
-        text = json.dumps({"restoreai_project": 1, "name": p["name"], "notes": p["notes"],
-                           "media": [m["path"] for m in p["media"]],
-                           "settings": db.all("SELECT job_type, params FROM restoration_settings WHERE project_id=?", pid),
-                           "jobs": [{k: j[k] for k in ("type", "params", "status", "source_path", "output_path")}
-                                    for j in p["jobs"]]}, indent=2, ensure_ascii=False)
+        path, text = Path(body.path), portable.dump(db, project_or_404(pid))
         try:
             with open(path, "x", encoding="utf-8") as f:
                 f.write(text)
@@ -287,12 +375,36 @@ def create_app(data, token, scan_on_start=True):
         db.execute("INSERT INTO export_records (project_id, path, kind, at) VALUES (?,?,'settings',?)", pid, str(path), now())
         return {"path": str(path)}
 
+    @app.post("/projects/import", dependencies=auth, status_code=201)
+    def import_project(body: ImportIn):
+        """Reads a project file made on Windows or Android. Photos and videos are not part of the file."""
+        return get_project(portable.load(db, body.path, body.as_copy, secrets.token_hex(16)))
+
+    @app.delete("/media/{mid}", dependencies=auth, status_code=204)
+    def remove_media(mid: int):
+        """Takes a file out of the project. The file itself stays on disk."""
+        media = found(db.one("SELECT * FROM media_files WHERE id=?", mid), "file")
+        if db.one(f"SELECT 1 FROM restoration_jobs WHERE media_id=? AND status IN {ACTIVE}", mid):
+            raise HTTPException(409, "This file has unfinished jobs. Cancel them first.")
+        db.execute("DELETE FROM media_files WHERE id=?", mid)
+        if media["kind"] == "video":
+            shutil.rmtree(data / "video" / f"media-{mid}", ignore_errors=True)
+        touch(media["project_id"])
+
+    @app.post("/media/{mid}/edit/preview", dependencies=auth)
+    def edit_preview(mid: int, body: EditParams):
+        media = found(db.one("SELECT * FROM media_files WHERE id=? AND kind='photo'", mid), "photo")
+        out = Image.fromarray(edit.preview(media["path"], body.model_dump()))
+        buf = io.BytesIO()
+        out.save(buf, "JPEG", quality=90)
+        return {"jpeg": base64.b64encode(buf.getvalue()).decode(), "width": out.width, "height": out.height}
+
     @app.post("/projects/{pid}/media", dependencies=auth, status_code=201)
     def add_media(pid: int, body: MediaIn):
         project_or_404(pid)
         path = Path(body.path)
         if not path.is_absolute() or not path.is_file():
-            raise HTTPException(400, "This file does not exist.")
+            raise JobError("This file does not exist.", "FILE_MISSING")
         kind, info = "photo", None
         try:
             with Image.open(path) as im:
@@ -315,7 +427,7 @@ def create_app(data, token, scan_on_start=True):
                    "size_bytes=excluded.size_bytes, width=excluded.width, height=excluded.height",
                    pid, str(path), kind, path.stat().st_size, width, height, now(), json.dumps(info) if info else None,
                    origin.get("frame_of"), origin.get("frame_index"))
-        db.execute("UPDATE projects SET updated_at=? WHERE id=?", now(), pid)
+        touch(pid)
         media = db.one("SELECT * FROM media_files WHERE project_id=? AND path=?", pid, str(path))
         if kind == "video":
             find_scenes(media)
@@ -325,10 +437,7 @@ def create_app(data, token, scan_on_start=True):
     def suggest_damage(mid: int, body: RepairParams):
         """Automatically found scratches as a small transparent PNG, for the user to check."""
         media = found(db.one("SELECT * FROM media_files WHERE id=?", mid), "photo")
-        try:
-            mask = repair.find_damage(load_image(media["path"]), body.sensitivity)
-        except JobError as e:
-            raise HTTPException(400, str(e))
+        mask = repair.find_damage(load_image(media["path"]), body.sensitivity)
         rgba = np.zeros((*mask.shape, 4), np.uint8)
         rgba[mask > 0] = (255, 40, 40, 255)
         im = Image.fromarray(rgba)
@@ -340,10 +449,7 @@ def create_app(data, token, scan_on_start=True):
     @app.get("/media/{mid}/faces", dependencies=auth)
     def find_faces(mid: int):
         media = found(db.one("SELECT * FROM media_files WHERE id=?", mid), "photo")
-        try:
-            return faces.detect(load_image(media["path"]))
-        except JobError as e:
-            raise HTTPException(400, str(e))
+        return faces.detect(load_image(media["path"]))
 
     find_scenes = add_video_routes(app, auth, db, queue, data, found)
 
@@ -359,7 +465,9 @@ def create_app(data, token, scan_on_start=True):
             params = PARAMS[body.type](**body.params).model_dump()
         except ValidationError as e:
             raise RequestValidationError(e.errors(include_context=False, include_url=False))
-        remembered = {k: v for k, v in params.items() if k not in ("strokes", "faces")}
+        if body.type == "photo_upscale":
+            upscale.output_size(media["width"], media["height"], params)
+        remembered = {k: v for k, v in params.items() if k not in ("strokes", "faces", "crop")}
         db.execute("INSERT INTO restoration_settings (project_id, job_type, params) VALUES (?,?,?) "
                    "ON CONFLICT(project_id, job_type) DO UPDATE SET params=excluded.params",
                    media["project_id"], body.type, json.dumps(remembered))

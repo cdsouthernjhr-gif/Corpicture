@@ -3,7 +3,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from ..core.imaging import JobError, load_image, save_result
+from ..core.errors import JobError
+from ..core.imaging import load_image, save_result
 from ..core.paths import MODELS
 
 DETECTOR = MODELS / "bundled" / "face_detection_yunet_2023mar.onnx"
@@ -81,10 +82,10 @@ def run(session, job, progress, check):
     rgb = load_image(job["source"]).copy()
     faces = detect(rgb)
     if not faces:
-        raise JobError("No face was found in this photo.")
+        raise JobError("No face was found in this photo.", "NOTHING_TO_DO")
     faces = [f for i, f in enumerate(faces) if (not f["small"] if p["faces"] is None else i in p["faces"])]
     if not faces:
-        raise JobError("No face is selected.")
+        raise JobError("No face is selected.", "NOTHING_TO_DO")
     gray = not np.any(np.ptp(rgb[::4, ::4].astype(np.int16), axis=2) > 6)
     for i, f in enumerate(faces):
         check()

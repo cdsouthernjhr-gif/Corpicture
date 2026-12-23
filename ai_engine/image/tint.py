@@ -3,7 +3,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from ..core.imaging import JobError, load_image, save_result
+from ..core.errors import JobError
+from ..core.imaging import load_image, save_result
 
 STRIP = 512
 
@@ -33,7 +34,7 @@ def tint(rgb, strokes, strength, progress=lambda done, total: None, check=lambda
         for x, y in (pts[0], pts[-1]):
             cv2.circle(index, (int(x), int(y)), width // 2, value, -1)
     if not index.any():
-        raise JobError("No area is painted. Choose a color and paint over the area to change.")
+        raise JobError("No area is painted. Choose a color and paint over the area to change.", "NOTHING_TO_DO")
     out, light = rgb.copy(), cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     radius = max(2, round(max(h, w) / 250))
     for i, color in enumerate(colors):

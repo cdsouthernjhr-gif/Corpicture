@@ -15,7 +15,7 @@ from ai_engine.core import parent
 from ai_engine.core.paths import data_dir
 
 from ..processing.jobs import JobQueue
-from ..storage.db import Database
+from ..storage.db import open_database
 from ..storage.temp import GB
 from .app import create_app
 
@@ -44,7 +44,7 @@ def main():
         print(json.dumps({"error": "RestoreAI Studio is already running."}), flush=True)
         return 5
     if "--clean-temp" in sys.argv:
-        db = Database(data / "restoreai.db")
+        db, _ = open_database(data)
         store = JobQueue(db, None, None, data, lambda _: None).store()  # its start-up removes unneeded files
         print(f"Temporary files left for unfinished jobs: {store.used() / GB:.2f} GB in {store.root}")
         db.close()

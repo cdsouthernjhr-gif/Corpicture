@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'app_state.dart';
 import 'widgets.dart';
 
 /// Shows the faces that were found. A click selects or skips one.

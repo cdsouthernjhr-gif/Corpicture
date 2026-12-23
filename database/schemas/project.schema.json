@@ -1,0 +1,273 @@
+{
+  "$defs": {
+    "Job": {
+      "properties": {
+        "media": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Media"
+        },
+        "type": {
+          "maxLength": 60,
+          "title": "Type",
+          "type": "string"
+        },
+        "status": {
+          "pattern": "^(done|failed|cancelled)$",
+          "title": "Status",
+          "type": "string"
+        },
+        "location": {
+          "pattern": "^(LOCAL_ANDROID|LOCAL_WINDOWS|CLOUD)$",
+          "title": "Location",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "source_path": {
+          "default": "",
+          "title": "Source Path",
+          "type": "string"
+        },
+        "output_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Path"
+        },
+        "created_at": {
+          "maxLength": 40,
+          "title": "Created At",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished At"
+        }
+      },
+      "required": [
+        "type",
+        "status",
+        "location",
+        "created_at"
+      ],
+      "title": "Job",
+      "type": "object"
+    },
+    "Media": {
+      "properties": {
+        "name": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 4000,
+          "title": "Path",
+          "type": "string"
+        },
+        "kind": {
+          "pattern": "^(photo|video|audio)$",
+          "title": "Kind",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "info": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Info"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "kind",
+        "size_bytes"
+      ],
+      "title": "Media",
+      "type": "object"
+    },
+    "Project": {
+      "properties": {
+        "uid": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Uid",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "notes": {
+          "default": "",
+          "maxLength": 20000,
+          "title": "Notes",
+          "type": "string"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "created_at": {
+          "maxLength": 40,
+          "title": "Created At",
+          "type": "string"
+        },
+        "updated_at": {
+          "maxLength": 40,
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "Project",
+      "type": "object"
+    },
+    "Setting": {
+      "properties": {
+        "job_type": {
+          "maxLength": 60,
+          "title": "Job Type",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        }
+      },
+      "required": [
+        "job_type",
+        "params"
+      ],
+      "title": "Setting",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "format": {
+      "pattern": "^restoreai-project$",
+      "title": "Format",
+      "type": "string"
+    },
+    "format_version": {
+      "minimum": 1,
+      "title": "Format Version",
+      "type": "integer"
+    },
+    "written_by": {
+      "default": "",
+      "maxLength": 40,
+      "title": "Written By",
+      "type": "string"
+    },
+    "project": {
+      "$ref": "#/$defs/Project"
+    },
+    "media": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Media"
+      },
+      "maxItems": 20000,
+      "title": "Media",
+      "type": "array"
+    },
+    "settings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Setting"
+      },
+      "maxItems": 200,
+      "title": "Settings",
+      "type": "array"
+    },
+    "jobs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Job"
+      },
+      "maxItems": 20000,
+      "title": "Jobs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "project"
+  ],
+  "title": "ProjectFile",
+  "type": "object"
+}

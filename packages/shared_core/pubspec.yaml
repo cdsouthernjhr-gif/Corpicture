@@ -1,0 +1,9 @@
+name: shared_core
+description: Data contracts shared by the Windows and Android apps. No user interface.
+publish_to: none
+version: 0.2.0
+environment:
+  sdk: ^3.14.4
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

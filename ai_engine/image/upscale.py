@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from ..core.errors import JobError
 from ..core.imaging import load_image, save_result
 
 NET_SCALE = 4
@@ -15,8 +16,18 @@ MB = 1024**2
 PAD = 16  # context around each tile, so tile borders do not show
 
 
-def output_size(width, height, scale):
-    return width * scale, height * scale
+def output_size(width, height, params):
+    """Whole-number scale, or a target box. With keep_aspect the photo fits inside the box."""
+    w, h = params.get("width"), params.get("height")
+    if not (w or h):
+        return width * params["scale"], height * params["scale"]
+    fx, fy = (w or 10**9) / width, (h or 10**9) / height
+    if params.get("keep_aspect", True) or not (w and h):
+        fx = fy = min(fx, fy)
+    if max(fx, fy) > NET_SCALE:
+        raise JobError(f"This size is more than {NET_SCALE}x the photo. The largest is "
+                       f"{width * NET_SCALE} × {height * NET_SCALE}.", "INVALID_INPUT")
+    return max(1, round(width * fx)), max(1, round(height * fy))
 
 
 def temp_bytes(width, height):
@@ -28,10 +39,11 @@ def ram_bytes(width, height):
     return width * height * 3 * (1 + 2 * NET_SCALE**2) + 600 * MB
 
 
-def upscale(session, source, folder, out_dir, scale, tile, progress, check=lambda: None):
+def upscale(session, source, folder, out_dir, params, tile, progress, check=lambda: None):
     """Returns the path of the new PNG. The source file is only ever read."""
     source, folder = Path(source), Path(folder)
     img = load_image(source)
+    output_size(img.shape[1], img.shape[0], params)  # refuse an impossible size before the long work
     h, w = img.shape[:2]
     core = tile - 2 * PAD
     cols, rows = math.ceil(w / core), math.ceil(h / core)
@@ -76,9 +88,13 @@ def upscale(session, source, folder, out_dir, scale, tile, progress, check=lambd
         progress(i + 1, total)
 
     result = Image.fromarray(np.asarray(out))
-    if scale != NET_SCALE:
-        result = result.resize(output_size(w, h, scale), Image.LANCZOS)
-    tag, what = (f"x{scale}", "enlarged") if scale > 1 else ("clean", "cleaned")
+    size = output_size(w, h, params)
+    if size != result.size:
+        result = result.resize(size, Image.LANCZOS)
+    if params.get("width") or params.get("height"):
+        tag, what = f"{size[0]}x{size[1]}", "resized"
+    else:
+        tag, what = (f"x{params['scale']}", "enlarged") if params["scale"] > 1 else ("clean", "cleaned")
     final = save_result(result, out_dir, source, tag, folder.name,
                         f"Photo {what} by AI (Real-ESRGAN). Fine detail may differ from the original.")
     del result
@@ -87,5 +103,5 @@ def upscale(session, source, folder, out_dir, scale, tile, progress, check=lambd
 
 
 def run(session, job, progress, check):
-    return upscale(session, job["source"], job["temp"], job["out_dir"], job["params"]["scale"], job["tile"],
+    return upscale(session, job["source"], job["temp"], job["out_dir"], job["params"], job["tile"],
                    progress, check)

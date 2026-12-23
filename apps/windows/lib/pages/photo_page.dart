@@ -1,4 +1,5 @@
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
@@ -64,9 +65,11 @@ class PhotoPage extends StatefulWidget {
 }
 
 class _PhotoPageState extends State<PhotoPage> {
-  int scale = 4;
   bool clean = false;
-  double strength = 0.8, warmth = 0;
+  double strength = 0.8, warmth = 0, saturation = 0;
+  String size = '4x'; // of the upscaled photo
+  bool keepAspect = true;
+  final _w = TextEditingController(), _h = TextEditingController();
   double brush = 0;
   bool erase = false, marking = false, finding = false;
 
@@ -80,6 +83,13 @@ class _PhotoPageState extends State<PhotoPage> {
   // Changing colors by hand
   String color = _swatches.first.$2;
   double tintStrength = 1;
+
+  @override
+  void dispose() {
+    _w.dispose();
+    _h.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -513,48 +523,139 @@ class _PhotoPageState extends State<PhotoPage> {
     Text('Skin and hair can become smoother than in reality. Compare faces before you keep the result.', style: muted),
   ];
 
-  List<Widget> _colorize(bool waiting, TextStyle muted) => [
-    Text('Color strength: ${(strength * 100).round()}%'),
-    Slider(value: strength, max: 1.5, divisions: 15, onChanged: (v) => setState(() => strength = v)),
-    Text(warmth == 0 ? 'Tone: neutral' : 'Tone: ${(warmth.abs() * 100).round()}% ${warmth > 0 ? 'warmer' : 'cooler'}'),
-    Slider(value: warmth, min: -1, divisions: 10, onChanged: (v) => setState(() => warmth = v)),
-    const SizedBox(height: 10),
-    FilledButton(
-      onPressed: waiting ? null : () => _start('photo_colorize', {'strength': strength, 'warmth': warmth}),
-      child: const Text('Add color'),
-    ),
-    const SizedBox(height: 14),
-    Text(
-      'Colors are estimated by AI. They are not the verified original colors, and clothes are often wrong.',
-      style: muted,
-    ),
-  ];
+  static const _looks = {'Natural': (0.8, 0.0, 0.0), 'Soft': (0.55, -0.1, 0.1), 'Vivid': (1.1, 0.4, 0.1)};
+
+  List<Widget> _colorize(bool waiting, TextStyle muted) {
+    final look = _looks.entries.where((e) => e.value == (strength, saturation, warmth)).firstOrNull?.key ?? 'Custom';
+    return [
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final e in _looks.entries)
+            ChoiceChip(
+              label: Text(e.key),
+              selected: look == e.key,
+              onSelected: (_) => setState(() {
+                strength = e.value.$1;
+                saturation = e.value.$2;
+                warmth = e.value.$3;
+              }),
+            ),
+          ChoiceChip(label: const Text('Custom'), selected: look == 'Custom', onSelected: null),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Text('Intensity: ${(strength * 100).round()}%'),
+      Slider(
+        value: strength,
+        max: 1.5,
+        divisions: 30,
+        onChanged: (v) => setState(() => strength = (v * 100).round() / 100),
+      ),
+      Text('Saturation: ${(saturation * 100).round()}%'),
+      Slider(
+        value: saturation,
+        min: -1,
+        divisions: 20,
+        onChanged: (v) => setState(() => saturation = (v * 100).round() / 100),
+      ),
+      Text(
+        warmth == 0 ? 'Tone: neutral' : 'Tone: ${(warmth.abs() * 100).round()}% ${warmth > 0 ? 'warmer' : 'cooler'}',
+      ),
+      Slider(value: warmth, min: -1, divisions: 20, onChanged: (v) => setState(() => warmth = (v * 100).round() / 100)),
+      const SizedBox(height: 10),
+      FilledButton(
+        onPressed: waiting
+            ? null
+            : () => _start('photo_colorize', {'strength': strength, 'saturation': saturation, 'warmth': warmth}),
+        child: const Text('Add color'),
+      ),
+      const SizedBox(height: 14),
+      Text(
+        'Colors are estimated by AI. They are not the verified original colors, and clothes are often wrong.',
+        style: muted,
+      ),
+    ];
+  }
+
+  static const _boxes = {'HD': (1280, 720), 'Full HD': (1920, 1080), '4K': (3840, 2160)};
+
+  /// The settings for the chosen size, and the size of the result; null while the numbers are incomplete.
+  (Json, int, int)? _target(int width, int height) {
+    if (size.endsWith('x')) {
+      final n = int.parse(size[0]);
+      return ({'scale': n}, width * n, height * n);
+    }
+    var (w, h) = switch (_boxes[size]) {
+      (final a, final b) => height > width ? (b, a) : (a, b), // upright photos get an upright box
+      _ => (int.tryParse(_w.text) ?? 0, int.tryParse(_h.text) ?? 0),
+    };
+    if ((w == 0 && h == 0) || (!keepAspect && (w == 0 || h == 0)) || (w != 0 && w < 16) || (h != 0 && h < 16)) {
+      return null;
+    }
+    final json = {'width': w == 0 ? null : w, 'height': h == 0 ? null : h, 'keep_aspect': keepAspect};
+    if (keepAspect) {
+      final fx = w == 0 ? double.infinity : w / width, fy = h == 0 ? double.infinity : h / height;
+      final f = fx < fy ? fx : fy;
+      (w, h) = ((width * f).round(), (height * f).round());
+    }
+    return (json, w, h);
+  }
 
   List<Widget> _upscale(int width, int height, bool waiting, TextStyle muted) {
-    final w = width * scale, h = height * scale;
+    final target = _target(width, height);
+    final tooLarge = target != null && (target.$2 > width * 4 || target.$3 > height * 4);
     return [
-      SegmentedButton<int>(
-        segments: const [
-          ButtonSegment(value: 2, label: Text('2x')),
-          ButtonSegment(value: 3, label: Text('3x')),
-          ButtonSegment(value: 4, label: Text('4x')),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final o in ['2x', '3x', '4x', ..._boxes.keys, 'Custom'])
+            ChoiceChip(label: Text(o), selected: size == o, onSelected: (_) => setState(() => size = o)),
         ],
-        selected: {scale},
-        onSelectionChanged: (v) => setState(() => scale = v.first),
       ),
-      const SizedBox(height: 10),
-      Text('Result: $w × $h'),
-      if (w * h > 3840 * 2160)
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text(
-            'Larger than 4K. This can take several minutes on this PC.',
-            style: TextStyle(color: Color(0xFFFFC46B)),
-          ),
+      if (size == 'Custom') ...[
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            for (final (c, label) in [(_w, 'Width'), (_h, 'Height')])
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: TextField(
+                    controller: c,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+                    decoration: InputDecoration(labelText: label),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ),
+          ],
         ),
+      ],
+      if (!size.endsWith('x'))
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Keep the proportions'),
+          subtitle: const Text('Off: the photo is stretched to the exact size.'),
+          value: keepAspect,
+          onChanged: (v) => setState(() => keepAspect = v),
+        ),
+      const SizedBox(height: 10),
+      if (target != null) Text('Result: ${target.$2} × ${target.$3}'),
+      if (tooLarge)
+        Text(
+          'This is more than 4x the photo. The largest size is ${width * 4} × ${height * 4}.',
+          style: const TextStyle(color: warningColor),
+        )
+      else if (target != null && target.$2 * target.$3 > 3840 * 2160)
+        const Text('Larger than 4K. This can take several minutes on this PC.', style: TextStyle(color: warningColor)),
       const SizedBox(height: 16),
       FilledButton(
-        onPressed: waiting ? null : () => _start('photo_upscale', {'scale': scale}),
+        onPressed: waiting || target == null || tooLarge ? null : () => _start('photo_upscale', target.$1),
         child: const Text('Upscale'),
       ),
       const SizedBox(height: 14),
@@ -596,7 +697,7 @@ class _JobSummary extends StatelessWidget {
             LinearProgressIndicator(value: (job['progress'] as num).toDouble()),
             if (job['eta'] != null) Text('about ${shortTime(job['eta'] as num)} left'),
           ],
-          if (job['error'] != null) SelectableText('${job['error']}'),
+          if (job['error'] != null) SelectableText('${job['error']} ${(job['help'] as Json?)?['fix'] ?? ''}'),
         ],
       ),
     );

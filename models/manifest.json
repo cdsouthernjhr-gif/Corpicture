@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "note": "DirectML is listed for a model only after it passes on real hardware. sha256 null = file not downloaded, so not verified.",
   "models": [
     {
@@ -25,7 +25,20 @@
       "status": "tested_cpu",
       "notes": "Bundled as ONNX. Also used at 1x to reduce noise, slight blur and JPEG blocks. Can alter small faces.",
       "bundled_file": "models/bundled/realesr-general-x4v3.onnx",
-      "bundled_sha256": "19b4c56c489e3c21eac076dc19cafbb8f1f7860e010bdbf751bfde2f5a7d4add"
+      "bundled_sha256": "19b4c56c489e3c21eac076dc19cafbb8f1f7860e010bdbf751bfde2f5a7d4add",
+      "tasks": [
+        "photo_upscale",
+        "photo_clean",
+        "video_enhance"
+      ],
+      "platforms": [
+        "windows",
+        "android_planned"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 600,
+      "quality": "Good on ordinary photos; smooths skin",
+      "limits": "Up to 4x. Frames are processed one by one."
     },
     {
       "id": "yunet-2023mar",
@@ -46,7 +59,18 @@
       "status": "tested_cpu",
       "notes": "Finds faces for Face Restoration. Runs in OpenCV.",
       "bundled_file": "models/bundled/face_detection_yunet_2023mar.onnx",
-      "bundled_sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+      "bundled_sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "tasks": [
+        "face_detection"
+      ],
+      "platforms": [
+        "windows",
+        "android_planned"
+      ],
+      "runtime": "opencv",
+      "min_free_ram_mb": 200,
+      "quality": "Finds faces of about 20 pixels or more",
+      "limits": "Misses profiles and covered faces."
     },
     {
       "id": "realesrgan-x4plus",
@@ -69,7 +93,17 @@
         "tile_256": 2036
       },
       "status": "cost_measured_only",
-      "notes": "Same architecture with random weights was benchmarked. Real weights not downloaded; needs ONNX conversion."
+      "notes": "Same architecture with random weights was benchmarked. Real weights not downloaded; needs ONNX conversion.",
+      "tasks": [
+        "photo_upscale"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 2100,
+      "quality": "More detail, about 20 times slower",
+      "limits": "Not converted to ONNX yet."
     },
     {
       "id": "deepfilternet3",
@@ -88,7 +122,18 @@
       ],
       "peak_ram_mb_measured": null,
       "status": "loads_in_ort",
-      "notes": "Three ONNX files load on CPU. Not run on audio yet. For speech, not music. Python wheels stop at Python 3.11."
+      "notes": "Three ONNX files load on CPU. Not run on audio yet. For speech, not music. Python wheels stop at Python 3.11.",
+      "tasks": [
+        "speech_enhancement"
+      ],
+      "platforms": [
+        "windows",
+        "android_planned"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": null,
+      "quality": "Speech",
+      "limits": "For speech, not for music."
     },
     {
       "id": "lama-opencv",
@@ -111,7 +156,17 @@
       "status": "tested_cpu",
       "notes": "Quantized. 3.1-3.3 s per 512x512 region on 4 threads. Opset 21, above the opset 20 that DirectML supports: treat as CPU only. Good on scratches, blurry on large holes. Not installed; needs user consent.",
       "session_options": "defaults",
-      "download_url": "https://huggingface.co/opencv/inpainting_lama/resolve/aee6d22f0a13e5e35af1c9a1c3afd62841fc6f3f/inpainting_lama_2025jan.onnx"
+      "download_url": "https://huggingface.co/opencv/inpainting_lama/resolve/aee6d22f0a13e5e35af1c9a1c3afd62841fc6f3f/inpainting_lama_2025jan.onnx",
+      "tasks": [
+        "photo_repair"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 900,
+      "quality": "Good on scratches, blurry on large holes",
+      "limits": "CPU only (opset 21)."
     },
     {
       "id": "lama-carve-fp32",
@@ -130,7 +185,17 @@
       ],
       "peak_ram_mb_measured": null,
       "status": "not_tested",
-      "notes": "Fallback if the OpenCV version is not good enough."
+      "notes": "Fallback if the OpenCV version is not good enough.",
+      "tasks": [
+        "photo_repair"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": null,
+      "quality": "Not tested",
+      "limits": "Not tested."
     },
     {
       "id": "ddcolor-tiny-fp16",
@@ -154,7 +219,18 @@
       "status": "tested_cpu",
       "notes": "Third-party ONNX export. 1.6-1.8 s per image on 4 threads, any image size (only colour is low resolution). Colours can be wrong or uneven. Not installed; needs user consent.",
       "session_options": "enable_cpu_mem_arena=False, graph_optimization_level=ORT_ENABLE_EXTENDED",
-      "download_url": "https://huggingface.co/edgetools/ddcolor/resolve/4755ae9f1f7a35a9e7693b96c2a88f3432cb6ab0/ddcolor-tiny-fp16.onnx"
+      "download_url": "https://huggingface.co/edgetools/ddcolor/resolve/4755ae9f1f7a35a9e7693b96c2a88f3432cb6ab0/ddcolor-tiny-fp16.onnx",
+      "tasks": [
+        "photo_colorize",
+        "video_colorize"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 1600,
+      "quality": "Plausible colors, clothes often wrong",
+      "limits": "Colors are estimates."
     },
     {
       "id": "gfpgan-1.4",
@@ -179,7 +255,17 @@
       "notes": "Third-party ONNX export of GFPGANv1.4. 1.3-1.7 s per face on 4 threads. Rebuilds a plausible face: with heavy damage it can look like another person. Includes StyleGAN2 (NVIDIA) and DFDNet (CC BY-NC-SA) parts.",
       "personal_use": "yes",
       "download_url": "https://huggingface.co/facefusion/models-3.0.0/resolve/728b9659bd9691bf32cbf7f61af478d94b7ba81e/gfpgan_1.4.onnx",
-      "session_options": "enable_cpu_mem_arena=False, graph_optimization_level=ORT_ENABLE_EXTENDED"
+      "session_options": "enable_cpu_mem_arena=False, graph_optimization_level=ORT_ENABLE_EXTENDED",
+      "tasks": [
+        "photo_face"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 1100,
+      "quality": "Sharp faces",
+      "limits": "Can change who the person looks like."
     },
     {
       "id": "codeformer",
@@ -202,7 +288,17 @@
       },
       "status": "tested_cpu",
       "notes": "Tested and not used: twice as slow as GFPGAN, more memory, and more false wrinkles on heavily damaged faces. Non-commercial use only.",
-      "personal_use": "yes"
+      "personal_use": "yes",
+      "tasks": [
+        "photo_face"
+      ],
+      "platforms": [
+        "windows"
+      ],
+      "runtime": "onnxruntime",
+      "min_free_ram_mb": 1400,
+      "quality": "Rejected after testing",
+      "limits": "Not used."
     }
   ],
   "project_use": "Personal, non-commercial (stated by the owner 2026-12-23). Model files that forbid commercial use must not be added to this public repository."

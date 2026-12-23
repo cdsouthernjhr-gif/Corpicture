@@ -94,7 +94,7 @@ def test_tiles_leave_no_visible_seams(tmp_path):
         folder = tmp_path / f"job-{tile}"
         folder.mkdir()
         results.append(np.asarray(Image.open(
-            upscale.upscale(s, src, folder, tmp_path / "out", 4, tile, lambda *_: None)), int))
+            upscale.upscale(s, src, folder, tmp_path / "out", {"scale": 4}, tile, lambda *_: None)), int))
     assert np.abs(results[0] - results[1]).max() <= 12
 
 
@@ -109,7 +109,7 @@ def test_resume_continues_and_gives_the_same_result(tmp_path):
 
     full, part = tmp_path / "job-1", tmp_path / "job-2"
     full.mkdir(), part.mkdir()
-    want = upscale.upscale(Counting(), src, full, tmp_path / "out", 4, 64, lambda *_: None)
+    want = upscale.upscale(Counting(), src, full, tmp_path / "out", {"scale": 4}, 64, lambda *_: None)
     total = len(ran)
     ran.clear()
 
@@ -122,7 +122,7 @@ def test_resume_continues_and_gives_the_same_result(tmp_path):
     raw._mmap.close()
     cols = -(-150 // 32)
     (part / "state.json").write_text(json.dumps({**state, "done": cols}))
-    got = upscale.upscale(Counting(), src, part, tmp_path / "out", 4, 64, lambda *_: None)
+    got = upscale.upscale(Counting(), src, part, tmp_path / "out", {"scale": 4}, 64, lambda *_: None)
     assert len(ran) == total - cols
     assert np.array_equal(np.asarray(Image.open(got)), np.asarray(Image.open(want)))
 
@@ -204,7 +204,7 @@ def test_projects(api, tmp_path):
     assert api.get(f"/projects/{copy['id']}").json()["media"][0]["path"] == str(src)
     target = tmp_path / "export.json"
     assert api.post(f"/projects/{pid}/export", json={"path": str(target)}).status_code == 200
-    assert json.loads(target.read_text(encoding="utf-8"))["media"] == [str(src)]
+    assert [m["path"] for m in json.loads(target.read_text(encoding="utf-8"))["media"]] == [str(src)]
     assert api.post(f"/projects/{pid}/export", json={"path": str(target)}).status_code == 409
     assert api.delete(f"/projects/{pid}").status_code == 204
     assert api.get(f"/projects/{pid}").status_code == 404 and src.exists()
@@ -364,7 +364,7 @@ def test_model_install_checks_the_file(api, tmp_path):
     assert not state["installed"] and "damaged" in state["install_error"]
     item["download_url"] = (tmp_path / "missing").as_uri()
     api.post("/models/lama-opencv/install")
-    assert "download failed" in wait_download(api, "lama-opencv")["install_error"]
+    assert "can be continued" in wait_download(api, "lama-opencv")["install_error"]
     item["download_url"] = good.as_uri()
     api.post("/models/lama-opencv/install")
     state = wait_download(api, "lama-opencv")

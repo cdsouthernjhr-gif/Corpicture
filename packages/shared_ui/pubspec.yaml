@@ -1,0 +1,16 @@
+name: shared_ui
+description: Design system shared by the Windows and Android apps.
+publish_to: none
+version: 0.2.0
+environment:
+  sdk: ^3.14.4
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  shared_core:
+    path: ../shared_core
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

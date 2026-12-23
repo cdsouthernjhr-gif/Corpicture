@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import time
+import traceback
 
 from .probe import CPU, DML
 from .tasks import MODELS, TASKS
@@ -46,7 +47,7 @@ def main():
     import psutil
 
     from ..core import parent
-    from ..core.imaging import JobError
+    from ..core.errors import JobError
 
     parent.watch(job["parent_pid"], lambda: os._exit(4))
     proc = psutil.Process()
@@ -55,14 +56,14 @@ def main():
         try:
             sessions = {name: open_session(job, name) for name in job["models"]}
         except Exception as e:
-            send(error=f"Cannot start the AI model: {e}")
+            send(error=f"Cannot start the AI model: {e}", code="MODEL_FAILED")
             return EXIT_PROVIDER
         session = sessions if task.video else next(iter(sessions.values()), None)
 
         def check():
             used = proc.memory_info().rss
             if used > job["ram_limit"]:
-                raise JobError(f"Stopped: memory use reached {used / 1024**3:.1f} GB, above the limit in Settings.")
+                raise JobError(f"Stopped: memory use reached {used / 1024**3:.1f} GB, above the limit in Settings.", "INSUFFICIENT_RAM")
 
         start = time.perf_counter()
         first = []
@@ -80,14 +81,15 @@ def main():
                                       "tile": job["tile"]})
         return 0
     except JobError as e:
-        send(error=str(e))
+        send(error=str(e), code=e.code)
         return 1
     except MemoryError:
-        send(error="Not enough memory. Close other programs or choose a smaller image.")
+        send(error="Not enough memory. Close other programs or choose a smaller image.", code="INSUFFICIENT_RAM")
         return 1
     except Exception as e:
         # GPU drivers can also fail in the middle of a run.
-        send(error=f"{type(e).__name__}: {e}")
+        traceback.print_exc()  # goes to the log file
+        send(error=f"{type(e).__name__}: {e}", code="GPU_FAILED" if job["provider"] == DML else "PROCESSING_FAILED")
         return EXIT_PROVIDER if job["provider"] == DML else 1
 
 

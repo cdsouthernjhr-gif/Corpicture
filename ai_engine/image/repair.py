@@ -3,7 +3,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from ..core.imaging import JobError, load_image, save_result
+from ..core.errors import JobError
+from ..core.imaging import load_image, save_result
 
 NET = 512
 CORE = 256  # middle part of each window that is used; the rest is context
@@ -119,9 +120,9 @@ def run(session, job, progress, check):
     rgb = load_image(job["source"])
     mask = build_mask(rgb, job["params"])
     if not mask.any():
-        raise JobError("No damage is marked. Paint over the damaged areas, or turn on automatic detection.")
+        raise JobError("No damage is marked. Paint over the damaged areas, or turn on automatic detection.", "NOTHING_TO_DO")
     if (mask > 0).mean() > 0.6:
-        raise JobError("More than 60% of the photo is marked. The AI needs enough intact photo to work from.")
+        raise JobError("More than 60% of the photo is marked. The AI needs enough intact photo to work from.", "INVALID_INPUT")
     out = inpaint(session, rgb, mask, progress, check)
     return save_result(Image.fromarray(out), job["out_dir"], job["source"], "repaired", f"job-{job['id']}",
                        "Marked areas were filled in by AI (LaMa) and are not original detail.")

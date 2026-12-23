@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 from . import media as video
-from ..core.imaging import JobError
+from ..core.errors import JobError
 
 WIDTH = 160
 THRESHOLD = 22.0  # mean change of hue, saturation and brightness, 0..255

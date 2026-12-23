@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:restoreai_studio/app_state.dart';
 import 'package:restoreai_studio/backend.dart';
+import 'package:restoreai_studio/pages/editor_page.dart';
 import 'package:restoreai_studio/main.dart';
 import 'package:restoreai_studio/mask_painter.dart';
 
@@ -56,10 +57,15 @@ class FakeApi implements Api {
         'id': 1,
         'name': 'Family',
         'media': [
-          {'id': 1, 'path': 'missing.png', 'width': 800, 'height': 600},
-          {'id': 9, 'kind': 'video', 'path': 'film.mp4', 'width': 640, 'height': 480},
+          {'id': 1, 'path': 'missing.png', 'width': 800, 'height': 600, 'size_bytes': 5000},
+          {'id': 9, 'kind': 'video', 'path': 'film.mp4', 'width': 640, 'height': 480, 'size_bytes': 5000},
         ],
       },
+      '/media/1/edit/preview' => <String, dynamic>{
+        // One gray pixel.
+        'jpeg': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
+      },
+      '/media/9/estimate' => <String, dynamic>{'temp_gb': 0.1, 'result_gb': 0.1, 'disk_free_gb': 200, 'ram_gb': 0.6},
       '/media/9/video' => <String, dynamic>{
         'path': 'film.mp4',
         'info': <String, dynamic>{'width': 640, 'height': 480, 'fps': '25', 'frames': 100},
@@ -138,30 +144,42 @@ Future<(FakeApi, AppState)> open(WidgetTester tester) async {
 void main() {
   testWidgets('every finished page opens and unfinished ones do not', (tester) async {
     final (_, state) = await open(tester);
-    for (final page in [
-      'Photo Restoration',
-      'Photo Colorization',
-      'Face Restoration',
-      'Photo Upscaling',
-      'Video Restoration',
-      'Scene Editor',
-      'Frame Editor',
-      'AI Model Manager',
-      'Processing Queue',
-      'Project Library',
-      'Hardware Monitor',
-      'Settings',
+    await state.openProject(1);
+    for (final (entry, titles) in [
+      (
+        'Photo Restoration',
+        ['Photo Restoration', 'Photo Colorization', 'Face Restoration', 'Photo Upscaling', 'Photo Editor'],
+      ),
+      ('Video Restoration', ['Video Restoration', 'Scene Editor', 'Frame Editor']),
+      ('Projects', ['Projects']),
+      ('AI Models', ['AI Models']),
+      ('Jobs', ['Jobs']),
+      ('Hardware', ['Hardware']),
+      ('Settings', ['Settings']),
+      ('Dashboard', ['Dashboard']),
     ]) {
-      await tester.ensureVisible(find.widgetWithText(ListTile, page));
-      await tester.tap(find.widgetWithText(ListTile, page));
+      await tester.tap(find.widgetWithText(ListTile, entry));
       await tester.pump();
-      expect(find.text(page), findsNWidgets(2), reason: page);
-      expect(tester.takeException(), isNull);
+      final places = Place.values.where((p) => p.section == state.page.section).toList();
+      expect(places.length, titles.length, reason: entry);
+      for (final (i, title) in titles.indexed) {
+        if (titles.length > 1) await tester.tap(find.byKey(ValueKey(places[i])));
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.descendant(of: find.byType(PageFrame), matching: find.text(title)),
+          findsWidgets,
+          reason: title,
+        );
+        expect(tester.takeException(), isNull);
+      }
     }
-    final before = state.page;
-    await tester.ensureVisible(find.widgetWithText(ListTile, 'Audio Restoration'));
-    await tester.tap(find.widgetWithText(ListTile, 'Audio Restoration'), warnIfMissed: false);
-    expect(state.page, before);
+    for (final entry in ['Audio Restoration', 'Device Bridge', 'Cloud']) {
+      await tester.tap(find.widgetWithText(ListTile, entry), warnIfMissed: false);
+      expect(state.page, Place.dashboard);
+    }
+    // Every section opens the tab that was used last.
+    await tester.tap(find.widgetWithText(ListTile, 'Photo Restoration'));
+    expect(state.page, Place.edit);
   });
 
   testWidgets('interrupted job can be resumed, and progress and errors are shown', (tester) async {
@@ -174,7 +192,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.textContaining('50%'), findsOneWidget);
-    await tester.tap(find.text('Cancel').last);
+    await tester.tap(find.text('Cancel').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('This job has already ended.'), findsOneWidget);
@@ -202,7 +220,7 @@ void main() {
   testWidgets('damage is painted in photo pixels and sent to the backend', (tester) async {
     final (api, state) = await open(tester);
     await state.openProject(1);
-    state.go(restorePage);
+    state.go(Place.restore);
     await tester.pump();
     final button = find.widgetWithText(FilledButton, 'Repair marked areas');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
@@ -225,7 +243,7 @@ void main() {
     api.lama = false;
     await state.refresh();
     await state.openProject(1);
-    state.go(restorePage);
+    state.go(Place.restore);
     await tester.pump();
     await tester.tap(find.text('Download 93 MB'));
     await tester.pumpAndSettle();
@@ -243,7 +261,7 @@ void main() {
   testWidgets('only clear faces are selected at first, and clicking changes that', (tester) async {
     final (api, state) = await open(tester);
     await state.openProject(1);
-    state.go(facePage);
+    state.go(Place.faces);
     await tester.pumpAndSettle();
     expect(find.textContaining('Faces selected: 1 of 2'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('face-1')));
@@ -261,7 +279,7 @@ void main() {
   testWidgets('a chosen color is painted and sent', (tester) async {
     final (api, state) = await open(tester);
     await state.openProject(1);
-    state.go(colorizePage);
+    state.go(Place.colorize);
     await tester.pump();
     await tester.tap(find.text('By hand'));
     await tester.pump();
@@ -299,9 +317,11 @@ void main() {
     final (api, state) = await open(tester);
     await state.openProject(1);
     expect(state.mediaId, 1); // the photo and the video are open side by side
-    state.go(videoPage);
+    state.go(Place.video);
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Scenes to restore: 1 of 2'), findsOneWidget);
+    await tester.ensureVisible(find.text('Strong'));
+    await tester.pump();
     await tester.tap(find.text('Strong'));
     await tester.pump();
     final button = find.text('Restore video');
@@ -328,13 +348,13 @@ void main() {
   testWidgets('scenes are chosen on the timeline', (tester) async {
     final (api, state) = await open(tester);
     await state.openProject(1);
-    state.go(videoPage + 1);
+    state.go(Place.scenes);
     await tester.pump(const Duration(seconds: 1));
     final line = tester.getRect(find.byKey(const ValueKey('timeline')));
     await tester.tapAt(Offset(line.left + line.width * 0.8, line.center.dy));
     await tester.pump();
     expect(find.text('Scene 2'), findsOneWidget);
-    await tester.tap(find.text('Restore'));
+    await tester.tap(find.text('Restore').last);
     await tester.pump();
     expect(api.lastBody, {
       'ids': [6],
@@ -345,7 +365,7 @@ void main() {
   testWidgets('a range of frames is rebuilt', (tester) async {
     final (api, state) = await open(tester);
     await state.openProject(1);
-    state.go(framesPage);
+    state.go(Place.frames);
     state.showFrame(3);
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.textContaining('First:'));
@@ -361,5 +381,107 @@ void main() {
     expect(state.video!.fixed, [3, 4]);
     // The large picture is loaded again.
     expect(api.calls.lastIndexOf('GET /media/9/frames/4'), greaterThan(api.calls.indexOf('PUT /media/9/frames')));
+  });
+
+  testWidgets('photo edits can be undone, redone and saved', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(Place.edit);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Turn right'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Result: 600 × 800'), findsOneWidget);
+    expect((api.lastBody! as Json)['rotate'], 90);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Result: 800 × 600'), findsOneWidget);
+    await tester.tap(find.byTooltip('Redo'));
+    await tester.pump();
+    await tester.tap(find.text('Crop'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('1:1'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Result: 600 × 600'), findsOneWidget);
+    // Turning keeps the same part of the photo.
+    await tester.tap(find.byTooltip('Turn left'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Save as a new photo'));
+    await tester.pump();
+    final params = (api.lastBody! as Json)['params'] as Json;
+    expect(params['rotate'], 0);
+    expect(params['crop'], [100.0, 0.0, 600.0, 600.0]);
+  });
+
+  testWidgets('a corner of the crop frame can be dragged', (tester) async {
+    Rect? got;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 400,
+            height: 300,
+            child: CropArea(
+              size: const Size(800, 600),
+              crop: const Rect.fromLTWH(0, 0, 800, 600),
+              ratio: null,
+              onChanged: (r, finished) => got = finished ? got : r,
+              child: const SizedBox(),
+            ),
+          ),
+        ),
+      ),
+    );
+    final box = tester.getRect(find.byType(CropArea));
+    final drag = await tester.startGesture(box.bottomRight - const Offset(2, 2));
+    await drag.moveBy(const Offset(-50, -50));
+    await drag.moveBy(const Offset(-50, -50));
+    await drag.up();
+    expect(got!.topLeft, Offset.zero);
+    expect(got!.width, closeTo(596, 6));
+    expect(got!.height, closeTo(396, 6));
+  });
+
+  testWidgets('the size of an upscaled photo is chosen', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(Place.upscale);
+    await tester.pump();
+    await tester.tap(find.text('Full HD'));
+    await tester.pump();
+    expect(find.text('Result: 1440 × 1080'), findsOneWidget);
+    await tester.tap(find.text('Custom'));
+    await tester.pump();
+    await tester.enterText(find.widgetWithText(TextField, 'Width'), '9000');
+    await tester.pump();
+    expect(find.textContaining('more than 4x'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Width'), '1000');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Upscale'));
+    await tester.pump();
+    expect((api.lastBody! as Json)['params'], {'width': 1000, 'height': null, 'keep_aspect': true});
+  });
+
+  testWidgets('projects can be searched', (tester) async {
+    final (_, state) = await open(tester);
+    state.go(Place.projects);
+    await tester.pump();
+    final name = state.projects.first['name'] as String;
+    expect(find.text(name), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'zzz');
+    await tester.pump();
+    expect(find.text('No project has this name.'), findsOneWidget);
+  });
+
+  testWidgets('a video preset sets everything at once', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(Place.video);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('HD Upscale'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(state.video!.options['height'], 1080);
+    expect((state.video!.options['settings'] as Json)['deblock'], true);
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'HD Upscale')).selected, true);
+    expect(api.calls, contains('POST /media/9/estimate'));
   });
 }
