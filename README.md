@@ -1,6 +1,6 @@
 # RestoreAI Studio
 
-Aplikasi Windows dan Android untuk memulihkan foto dan video lama dengan AI. Semua pemprosesan berlaku pada peranti anda; tiada media dihantar ke mana-mana. Direka untuk PC biasa dengan RAM 16 GB, grafik Intel dan HDD.
+Aplikasi Windows dan Android untuk memulihkan foto, video dan rakaman suara lama dengan AI. Semua pemprosesan berlaku pada peranti anda; tiada media dihantar ke mana-mana. Direka untuk PC biasa dengan RAM 16 GB, grafik Intel dan HDD.
 
 ## Status
 
@@ -12,7 +12,7 @@ Aplikasi Windows dan Android untuk memulihkan foto dan video lama dengan AI. Sem
 | Video: penapis, babak, bingkai, H.264/H.265 | Berfungsi | Belum dirancang penuh |
 | Video: AI setiap bingkai | Berfungsi, sangat perlahan | Tidak |
 | Intel GPU | Dipilih automatik; belum diuji pada perkakasan sebenar | – |
-| Audio | Phase 5 | Phase 6 |
+| Audio: bunyi latar, dengung, desis, klik, kelantangan | Berfungsi | Phase 6 |
 | Hantar kerja dari telefon ke PC | Phase 7 | Phase 7 |
 | Cloud pilihan | Phase 9 | Phase 9 |
 

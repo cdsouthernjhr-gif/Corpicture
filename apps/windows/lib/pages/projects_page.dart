@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -67,25 +69,38 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Widget _media(Json m) {
-    final missing = m['missing'] == true, video = m['kind'] == 'video', id = m['id'] as int;
+    final missing = m['missing'] == true, kind = m['kind'], id = m['id'] as int;
     return ListTile(
       dense: true,
-      leading: Icon(video ? Icons.movie_outlined : Icons.photo_outlined),
+      leading: Icon(switch (kind) {
+        'video' => Icons.movie_outlined,
+        'audio' => Icons.graphic_eq_outlined,
+        _ => Icons.photo_outlined,
+      }),
       title: Text(fileName(m['path'] as String)),
       subtitle: missing
           ? const Text(
               'Not found on this PC. It was moved, or the project comes from another device.',
               style: TextStyle(color: warningColor),
             )
-          : Text('${m['width']} × ${m['height']}  ·  ${fileSize(m['size_bytes'] as num)}'),
+          : Text(
+              '${m['width'] == null ? '' : '${m['width']} × ${m['height']}  ·  '}${fileSize(m['size_bytes'] as num)}',
+            ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!missing)
-            for (final place in Place.values.where((p) => p.section == (video ? Area.video : Area.photo)))
+            for (final place in Place.values.where((p) => p.section == Area.values.byName('$kind')))
               TextButton(
                 onPressed: () => attempt(context, () async {
-                  video ? await state.selectVideo(id) : state.selectMedia(id);
+                  switch (kind) {
+                    case 'video':
+                      await state.selectVideo(id);
+                    case 'audio':
+                      unawaited(state.selectSound(id));
+                    default:
+                      state.selectMedia(id);
+                  }
                   state.go(place);
                   return null;
                 }),
@@ -159,6 +174,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   DropdownMenuItem(value: 'all', child: Text('All files')),
                   DropdownMenuItem(value: 'photo', child: Text('Photos')),
                   DropdownMenuItem(value: 'video', child: Text('Videos')),
+                  DropdownMenuItem(value: 'audio', child: Text('Audio')),
                 ],
                 onChanged: (v) => setState(() => kind = v!),
               ),

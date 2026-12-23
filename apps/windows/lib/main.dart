@@ -5,6 +5,7 @@ import 'package:shared_ui/shared_ui.dart';
 
 import 'app_state.dart';
 import 'backend.dart';
+import 'pages/audio_page.dart';
 import 'pages/editor_page.dart';
 import 'pages/pages.dart';
 import 'pages/projects_page.dart';
@@ -52,7 +53,7 @@ const _menu = <(IconData, String, Area?, int?)>[
   (Icons.space_dashboard_outlined, 'Dashboard', Area.dashboard, null),
   (Icons.auto_fix_high_outlined, 'Photo Restoration', Area.photo, null),
   (Icons.movie_outlined, 'Video Restoration', Area.video, null),
-  (Icons.graphic_eq_outlined, 'Audio Restoration', null, 5),
+  (Icons.graphic_eq_outlined, 'Audio Restoration', Area.audio, null),
   (Icons.folder_outlined, 'Projects', Area.projects, null),
   (Icons.memory_outlined, 'AI Models', Area.models, null),
   (Icons.phonelink_outlined, 'Device Bridge', null, 7),
@@ -163,6 +164,7 @@ class Shell extends StatelessWidget {
       Place.video => video(VideoTool.restore),
       Place.scenes => video(VideoTool.scenes),
       Place.frames => video(VideoTool.frames),
+      Place.audio => AudioPage(state, key: ValueKey(('audio', state.soundId))),
       Place.projects => ProjectsPage(state),
       Place.models => ModelsPage(state),
       Place.queue => QueuePage(state),

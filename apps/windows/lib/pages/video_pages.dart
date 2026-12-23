@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
 import '../widgets.dart';
+import 'audio_page.dart';
 
 const _videos = XTypeGroup(
   label: 'Videos',
@@ -524,7 +525,7 @@ class _RestoreState extends State<_Restore> {
           subtitle: Text(
             '${export['codec'] == 'h265' ? 'H.265' : 'H.264'}  ·  '
             '${export['bitrate_kbps'] != null ? '${export['bitrate_kbps']} kbit/s' : _qualities[export['quality']]}  ·  '
-            '${_rates[export['fps']]}${export['audio'] == 'none' ? '  ·  no sound' : ''}',
+            '${_rates[export['fps']]}${{'none': '  ·  no sound', 'restore': '  ·  less noise'}[export['audio']] ?? ''}',
           ),
           children: [
             _choice('Format', const {'h264': 'H.264, plays everywhere', 'h265': 'H.265, smaller, slower'}, 'codec'),
@@ -537,7 +538,20 @@ class _RestoreState extends State<_Restore> {
               20000: '20,000 kbit/s',
             }, 'bitrate_kbps'),
             _choice('Frame rate', _rates, 'fps'),
-            _choice('Sound', const {'keep': 'Keep the original', 'none': 'No sound'}, 'audio'),
+            _choice('Sound', const {
+              'keep': 'Keep the original',
+              'restore': 'Remove noise',
+              'none': 'No sound',
+            }, 'audio'),
+            if (export['audio'] == 'restore')
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: NoiseChoice(
+                  widget.video.options['sound'] as Json,
+                  (key, value) =>
+                      widget.state.setVideoOption('sound', {...widget.video.options['sound'] as Json, key: value}),
+                ),
+              ),
             Row(
               children: [
                 Expanded(

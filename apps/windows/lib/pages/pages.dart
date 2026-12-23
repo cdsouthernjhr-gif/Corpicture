@@ -71,7 +71,7 @@ class DashboardPage extends StatelessWidget {
                 if (state.media != null) state.go(Place.restore);
               }),
               start(Icons.video_file_outlined, 'Restore a video', () => state.go(Place.video)),
-              start(Icons.graphic_eq_outlined, 'Restore audio', null, 'Not built yet'),
+              start(Icons.graphic_eq_outlined, 'Restore audio', () => state.go(Place.audio)),
             ],
           ),
           const SizedBox(height: 18),
@@ -227,7 +227,7 @@ class ModelsPage extends StatelessWidget {
         'photo_clean' => 'photo cleaning',
         'video_enhance' => 'video detail',
         'face_detection' => 'finding faces',
-        'speech_enhancement' => 'speech (not built yet)',
+        'speech_enhancement' => 'speech',
         'photo_repair' => 'photo repair',
         'photo_colorize' => 'photo color',
         'video_colorize' => 'video color',

@@ -19,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from ai_engine.audio import media as audio
 from ai_engine.core.clock import now
 from ai_engine.core.errors import JobError, explain
 from ai_engine.core.imaging import load_image
@@ -32,6 +33,7 @@ from ..storage import portable
 from ..storage import settings as settings_mod
 from ..storage.db import open_database
 from ..storage.temp import GB
+from .audio_routes import SoundFacts, add_audio_routes, forget
 from .video_routes import add_video_routes
 
 VERSION = "0.2.0"
@@ -46,6 +48,7 @@ class ProjectIn(BaseModel):
 
 class MediaIn(BaseModel):
     path: str
+    sound_only: bool = False  # only the sound of a video
 
 
 class Stroke(BaseModel):
@@ -147,6 +150,19 @@ def start_log(data):
 
 def folder_size(path):
     return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file()) if Path(path).exists() else 0
+
+
+def probe_timed(path, sound_only):
+    """('video' or 'audio', facts) of a file that is not a photo."""
+    try:
+        if not sound_only:
+            return "video", video.probe(path)
+    except JobError:
+        pass
+    try:
+        return "audio", audio.probe(path)
+    except JobError as e:
+        raise HTTPException(415, str(e) if sound_only else "This is not a photo, video or sound the app can read.")
 
 
 class Events:
@@ -255,7 +271,7 @@ def create_app(data, token, scan_on_start=True):
         """Size of everything the app keeps. Reads many folders, so only when the user asks."""
         store, out = queue.store(), Path(settings_mod.load(db).output_dir or data / "output")
         sizes = {"results": sum(folder_size(p) for p in out.glob("project-*")), "models": folder_size(data / "models"),
-                 "temporary": store.used(), "previews": folder_size(data / "video"),
+                 "temporary": store.used(), "previews": folder_size(data / "video") + folder_size(data / "audio"),
                  "backups": folder_size(data / "backups"), "logs": folder_size(data / "logs")}
         return {"folder": str(data), "logs": str(data / "logs"), "mb": {k: round(v / 1e6, 1) for k, v in sizes.items()}}
 
@@ -356,10 +372,11 @@ def create_app(data, token, scan_on_start=True):
         project_or_404(pid)
         if db.one(f"SELECT 1 FROM restoration_jobs WHERE project_id=? AND status IN {ACTIVE}", pid):
             raise HTTPException(409, "This project has unfinished jobs. Cancel them first.")
-        videos = db.all("SELECT id FROM media_files WHERE project_id=? AND kind='video'", pid)
+        timed = db.all("SELECT id FROM media_files WHERE project_id=? AND kind IN ('video','audio')", pid)
         db.execute("DELETE FROM projects WHERE id=?", pid)
-        for v in videos:  # only small pictures the app made for its own use
-            shutil.rmtree(data / "video" / f"media-{v['id']}", ignore_errors=True)
+        for m in timed:  # only small pictures and sound copies the app made for its own use
+            shutil.rmtree(data / "video" / f"media-{m['id']}", ignore_errors=True)
+            forget(data, m["id"])
         queue.clean_temp()
 
     @app.post("/projects/{pid}/export", dependencies=auth)
@@ -387,8 +404,9 @@ def create_app(data, token, scan_on_start=True):
         if db.one(f"SELECT 1 FROM restoration_jobs WHERE media_id=? AND status IN {ACTIVE}", mid):
             raise HTTPException(409, "This file has unfinished jobs. Cancel them first.")
         db.execute("DELETE FROM media_files WHERE id=?", mid)
-        if media["kind"] == "video":
+        if media["kind"] in ("video", "audio"):
             shutil.rmtree(data / "video" / f"media-{mid}", ignore_errors=True)
+            forget(data, mid)
         touch(media["project_id"])
 
     @app.post("/media/{mid}/edit/preview", dependencies=auth)
@@ -405,18 +423,17 @@ def create_app(data, token, scan_on_start=True):
         path = Path(body.path)
         if not path.is_absolute() or not path.is_file():
             raise JobError("This file does not exist.", "FILE_MISSING")
-        kind, info = "photo", None
+        kind, info, width, height = "photo", None, None, None
         try:
+            if body.sound_only:
+                raise UnidentifiedImageError
             with Image.open(path) as im:
                 width, height = im.size
                 if im.getexif().get(0x0112) in (5, 6, 7, 8):  # stored sideways
                     width, height = height, width
         except UnidentifiedImageError:
-            try:
-                info = video.probe(path)
-            except JobError as e:
-                raise HTTPException(415, f"This is not a photo or video the app can read. {e}")
-            kind, width, height = "video", info["width"], info["height"]
+            kind, info = probe_timed(path, body.sound_only)
+            width, height = info.get("width"), info.get("height")
         except (OSError, Image.DecompressionBombError) as e:
             raise HTTPException(415, f"This photo cannot be read: {e}")
         # A result made from a video frame still belongs to that frame.
@@ -424,7 +441,8 @@ def create_app(data, token, scan_on_start=True):
                         "WHERE j.output_path=? AND m.frame_of IS NOT NULL", str(path)) or {}
         db.execute("INSERT INTO media_files (project_id, path, kind, size_bytes, width, height, added_at, info, "
                    "frame_of, frame_index) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET "
-                   "size_bytes=excluded.size_bytes, width=excluded.width, height=excluded.height",
+                   "size_bytes=excluded.size_bytes, width=excluded.width, height=excluded.height, info=excluded.info, "
+                   "kind=excluded.kind WHERE NOT (media_files.kind='video' AND excluded.kind IN ('video','audio'))",
                    pid, str(path), kind, path.stat().st_size, width, height, now(), json.dumps(info) if info else None,
                    origin.get("frame_of"), origin.get("frame_index"))
         touch(pid)
@@ -451,7 +469,9 @@ def create_app(data, token, scan_on_start=True):
         media = found(db.one("SELECT * FROM media_files WHERE id=?", mid), "photo")
         return faces.detect(load_image(media["path"]))
 
-    find_scenes = add_video_routes(app, auth, db, queue, data, found)
+    facts = SoundFacts(data)
+    find_scenes = add_video_routes(app, auth, db, queue, data, found, facts)
+    add_audio_routes(app, auth, db, queue, facts, found)
 
     # jobs
     @app.get("/jobs", dependencies=auth)

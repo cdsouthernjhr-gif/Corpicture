@@ -7,12 +7,14 @@ from fastapi import HTTPException
 from PIL import Image
 from pydantic import BaseModel, Field, field_validator
 
+from ai_engine.audio import restore
 from ai_engine.core.clock import now
 from ai_engine.core.errors import JobError
 from ai_engine.video import media as video
 from ai_engine.video import movie, scenes
 
 from ..storage.temp import GB
+from .audio_routes import SoundParams
 
 
 class SceneSettings(BaseModel):
@@ -55,7 +57,7 @@ class ExportIn(BaseModel):
     quality: str = Field("high", pattern="^(high|standard|small)$")
     bitrate_kbps: int | None = Field(None, ge=200, le=80000)  # instead of quality
     fps: str | None = Field(None, pattern=r"^(24000/1001|24|25|30000/1001|30|50|60000/1001|60)$")  # None: as the original
-    audio: str = Field("keep", pattern="^(keep|none)$")
+    audio: str = Field("keep", pattern="^(keep|none|restore)$")
     folder: str = ""  # empty: the results folder
 
     @field_validator("folder")
@@ -71,6 +73,7 @@ class VideoIn(BaseModel):
     settings: SceneSettings = SceneSettings()  # for scenes without their own
     height: int | None = Field(None, ge=120, le=2160)
     fps_factor: int = Field(1, ge=1, le=2)
+    sound: SoundParams = SoundParams()  # used when export.audio is restore
     only_selected: bool = False  # else scenes that are left out stay in the video unchanged
 
 
@@ -81,7 +84,7 @@ class PreviewIn(VideoIn):
 MAX_REBUILD = 12
 
 
-def add_video_routes(app, auth, db, queue, data, found):
+def add_video_routes(app, auth, db, queue, data, found, facts):
     root = Path(data) / "video"
 
     def get_video(mid):
@@ -121,6 +124,10 @@ def add_video_routes(app, auth, db, queue, data, found):
             side = Path(result["output"]).with_suffix(".json")
             result["stats"]["seconds_per_frame"] = json.loads(side.read_text())["seconds"]
             side.unlink()
+        elif job["type"] == "audio_preview":
+            result["stats"]["before"] = str(Path(result["output"]).with_name(f"preview-{job['id']}-before.wav"))
+            length = job["params"]["info"]["seconds"]
+            result["stats"]["start"] = max(0.0, min(job["params"]["start"], length - restore.PREVIEW))
 
     queue.on_done = on_done
 
@@ -271,7 +278,9 @@ def add_video_routes(app, auth, db, queue, data, found):
         if not Path(media["path"]).is_file():
             raise HTTPException(409, "The original video was moved or deleted.")
         st = Path(media["path"]).stat()
+        sound = facts.params(media, body.sound) if body.export.audio == "restore" and media["info"]["audio"] else {}
         return all_scenes, {
+            **sound,
             "info": media["info"], "height": body.height, "fps_factor": body.fps_factor,
             "export": body.export.model_dump(),
             "frames": {str(k): v for k, v in fixed(media["id"]).items()}, "stamp": [st.st_size, st.st_mtime_ns],

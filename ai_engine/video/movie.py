@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from . import media as video
+from ..audio import restore as sound
 from ..core.errors import JobError
 from ..core.imaging import free_name, load_image
 
@@ -26,7 +27,12 @@ HQDN3D = {1: "hqdn3d=2.5:2:4:3", 2: "hqdn3d=6:5:9:7"}
 
 def models(params):
     active = [s["settings"] for s in params["scenes"] if s["settings"]]
-    return [m for m, key in ((ENHANCE, "enhance"), (COLORIZE, "colorize")) if any(a[key] for a in active)]
+    return [m for m, key in ((ENHANCE, "enhance"), (COLORIZE, "colorize")) if any(a[key] for a in active)] \
+        + (sound.models(params) if restores_sound(params) else [])
+
+
+def restores_sound(params):
+    return bool(params.get("sound")) and (params.get("export") or {}).get("audio") == "restore"
 
 
 def output_size(info, height):
@@ -39,13 +45,15 @@ def ram_bytes(width, height, params):
     w, h = output_size({"width": width, "height": height}, params.get("height"))
     need = 500 * 1024**2 + (width * height + w * h) * 60
     names = models(params)
-    return need + (300 * 1024**2 + width * height * 60 if ENHANCE in names else 0) + (1500 * 1024**2 if COLORIZE in names else 0)
+    return need + (300 * 1024**2 + width * height * 60 if ENHANCE in names else 0) + (1500 * 1024**2 if COLORIZE in names else 0) \
+        + (200 * 1024**2 if sound.MODEL in names else 0)
 
 
 def temp_bytes(params):
     w, h = output_size(params["info"], params.get("height"))
     frames = sum(s["end"] - s["start"] for s in params["scenes"]) * params["fps_factor"]
-    return int(frames * w * h * 0.08) + 50 * 1024**2
+    extra = sound.temp_bytes({"info": params["sound_info"]}) if restores_sound(params) else 0
+    return int(frames * w * h * 0.08) + 50 * 1024**2 + extra
 
 
 # --- measurements over a whole scene, so that nothing jumps at the start of a part ---
@@ -266,7 +274,7 @@ def run(sessions, job, progress, check):
     st = source.stat()
     if [st.st_size, st.st_mtime_ns] != p["stamp"]:
         raise JobError("The video file has changed since this job was created. Start a new job.", "FILE_CHANGED")
-    sessions, size = _sessions(sessions), output_size(info, p.get("height"))
+    models_, sessions, size = sessions, _sessions(sessions), output_size(info, p.get("height"))
     fps = Fraction(info["fps"]) * factor
     parts = []
     for scene in p["scenes"]:
@@ -345,8 +353,17 @@ def run(sessions, job, progress, check):
     spans = None if whole else [(float(s["start"] / rate), float(s["end"] / rate)) for s in p["scenes"]]
     side = out_dir / f".job-{job['id']}.part"
     try:
-        sound = info if export.get("audio", "keep") == "keep" else {**info, "audio": None}
-        video.join(files, source, sound, spans, side, folder, export.get("codec") == "h265")
+        heard, facts = source, info
+        if restores_sound(p):
+            heard = folder / "sound.m4a"  # the whole sound, so that it keeps its place next to the picture
+            if not heard.exists():
+                part = folder / "sound.part"
+                sound.make(models_, source, p["sound_info"], p["sound"], part, folder, lambda d: None, check, metadata=False)
+                os.replace(part, heard)
+            facts = {**info, "audio": "aac"}
+        elif export.get("audio", "keep") == "none":
+            facts = {**info, "audio": None}
+        video.join(files, source if facts is info else heard, facts, spans, side, folder, export.get("codec") == "h265")
         written = video.count_frames(side)
         if written != expected:
             raise JobError(f"The finished video has {written} frames instead of {expected}. It was not saved.", "OUTPUT_INVALID")

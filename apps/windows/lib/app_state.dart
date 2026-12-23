@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_core/shared_core.dart';
 
 import 'backend.dart';
+import 'sound_player.dart';
 
 export 'package:shared_core/shared_core.dart' show Json;
 
@@ -22,6 +23,7 @@ enum Place {
   video('Restore', Area.video),
   scenes('Scenes', Area.video),
   frames('Frames', Area.video),
+  audio('Audio', Area.audio),
   projects('Projects', Area.projects),
   models('AI Models', Area.models),
   queue('Jobs', Area.queue),
@@ -33,7 +35,7 @@ enum Place {
   final Area section;
 }
 
-enum Area { dashboard, photo, video, projects, models, queue, hardware, settings }
+enum Area { dashboard, photo, video, audio, projects, models, queue, hardware, settings }
 
 /// What the user did in the photo editor, with undo and redo.
 class EditHistory {
@@ -128,6 +130,36 @@ const _export = <String, dynamic>{
   'folder': '',
 };
 
+const defaultSound = <String, dynamic>{
+  'noise': 'speech',
+  'strength': 0.6,
+  'hiss': 0.0,
+  'hum': 0,
+  'clicks': false,
+  'clarity': 0.0,
+  'normalize': true,
+  'volume': 0.0,
+  'format': 'wav',
+  'quality': 'high',
+};
+
+/// The open recording and what the user chose for it.
+class SoundData {
+  SoundData(this.id);
+  final int id;
+  Json? facts; // path, format, waveform, loudness and hum
+  String? playable, error;
+  Json options = defaultSound;
+  String folder = '';
+  double position = 0;
+  late final List<double> peaks = numbers(facts!['peaks']);
+}
+
+List<double> numbers(dynamic list) => (list as List).map((x) => (x as num).toDouble()).toList();
+
+/// The waveforms of a finished job.
+typedef Waves = ({String path, List<double> before, List<double> after, double seconds, double start});
+
 /// The open video with its scenes, and what the user chose for it.
 class VideoData {
   VideoData(this.id);
@@ -144,6 +176,7 @@ class VideoData {
     'fps_factor': 1,
     'only_selected': false,
     'export': _export,
+    'sound': defaultSound,
   };
   Json? estimate; // disk space and memory for the current options
   String? estimateFor;
@@ -180,6 +213,11 @@ class AppState extends ChangeNotifier {
   Json? project;
   int? mediaId; // the open photo
   int? videoId;
+  int? soundId;
+  final _sounds = <int, SoundData>{};
+  final _waves = <int, Waves?>{};
+  final lostSounds = <int>{}; // jobs with a result that cannot be read any more
+  Sound Function() newSound = FileSound.new; // tests play nothing
   final _videos = <int, VideoData>{};
   final _thumbs = <(int, int, int), Future<String?>>{};
   Map<int, Completer<String?>> _wanted = {};
@@ -194,6 +232,7 @@ class AppState extends ChangeNotifier {
     final v? when v.info.isNotEmpty => v,
     _ => null,
   };
+  SoundData? get sound => _sounds[soundId];
   DamageMarks marksFor(int id) => _marks.putIfAbsent(id, DamageMarks.new);
   EditHistory editsFor(int id) => _edits.putIfAbsent(id, EditHistory.new);
   Json? modelById(String id) => models.where((m) => m['id'] == id).firstOrNull;
@@ -340,6 +379,7 @@ class AppState extends ChangeNotifier {
     await api!.send('DELETE', '/media/$id');
     if (mediaId == id) mediaId = null;
     if (videoId == id) videoId = null;
+    if (soundId == id) soundId = null;
     await _loadProjects();
   }
 
@@ -371,19 +411,21 @@ class AppState extends ChangeNotifier {
     if (projectId != null) {
       final exists = projects.any((p) => p['id'] == projectId);
       project = exists ? await api!.send('GET', '/projects/$projectId') as Json : null;
-      if (!exists) projectId = mediaId = videoId = null;
+      if (!exists) projectId = mediaId = videoId = soundId = null;
     }
     _changed();
   }
 
   Future<void> openProject(int id) async {
     projectId = id;
-    mediaId = videoId = null;
+    mediaId = videoId = soundId = null;
     await _loadProjects();
     final media = _list(project?['media'] ?? []);
-    mediaId = media.where((m) => m['kind'] != 'video').lastOrNull?['id'] as int?;
+    mediaId = media.where((m) => m['kind'] == 'photo').lastOrNull?['id'] as int?;
     final v = media.where((m) => m['kind'] == 'video').lastOrNull?['id'] as int?;
+    final a = media.where((m) => m['kind'] == 'audio' && m['missing'] != true).lastOrNull?['id'] as int?;
     if (v != null) await selectVideo(v);
+    if (a != null) unawaited(selectSound(a));
     _changed();
   }
 
@@ -420,7 +462,90 @@ class AppState extends ChangeNotifier {
     final m = await api!.send('POST', '/projects/$projectId/media', {'path': path}) as Json;
     await _loadProjects();
     final id = m['id'] as int;
-    m['kind'] == 'video' ? await selectVideo(id) : selectMedia(id);
+    switch (m['kind']) {
+      case 'video':
+        await selectVideo(id);
+      case 'audio':
+        await selectSound(id);
+        go(Place.audio);
+      default:
+        selectMedia(id);
+    }
+  }
+
+  // --- sound ---
+
+  Future<void> addSound(String path) async {
+    if (projectId == null) await createProject('My recordings');
+    final m = await api!.send('POST', '/projects/$projectId/media', {'path': path, 'sound_only': true}) as Json;
+    await _loadProjects();
+    await selectSound(m['id'] as int);
+  }
+
+  /// Opens a recording. Problems are shown on the page, because this can take a while.
+  Future<void> selectSound(int id) async {
+    soundId = id;
+    final d = _sounds.putIfAbsent(id, () => SoundData(id));
+    if (d.facts != null && d.playable != null) return _changed();
+    d.error = null;
+    _changed();
+    try {
+      if (d.facts == null) {
+        final facts = await api!.send('GET', '/media/$id/sound') as Json;
+        d.facts = facts;
+        if (facts['hum'] != null) d.options = {...d.options, 'hum': facts['hum']};
+        _changed();
+      }
+      d.playable = (await api!.send('POST', '/media/$id/listen') as Json)['path'] as String;
+    } catch (e) {
+      d.error = '$e';
+    }
+    _changed();
+  }
+
+  void setSound(Json options) {
+    sound!.options = options;
+    _changed();
+  }
+
+  Future<void> previewSound() =>
+      api!.send('POST', '/media/$soundId/sound/preview', {'sound': sound!.options, 'start': sound!.position});
+
+  Future<void> restoreSound() async {
+    await api!.send('POST', '/media/$soundId/sound/restore', {'sound': sound!.options, 'folder': sound!.folder});
+    await _loadProjects();
+  }
+
+  /// The waveforms of a finished job; null until they are loaded.
+  Waves? waves(Json job) {
+    final id = job['id'] as int;
+    if (!_waves.containsKey(id)) {
+      _waves[id] = null;
+      unawaited(_loadWaves(job));
+    }
+    return _waves[id];
+  }
+
+  Future<void> _loadWaves(Json job) async {
+    final id = job['id'] as int;
+    try {
+      final after = await api!.send('GET', '/jobs/$id/waveform') as Json;
+      final copy = await api!.send('POST', '/jobs/$id/listen') as Json;
+      final before = job['type'] == 'audio_preview'
+          ? await api!.send('GET', '/jobs/$id/waveform?before=true') as Json
+          : null;
+      _waves[id] = (
+        path: copy['path'] as String,
+        before: before == null ? const [] : numbers(before['peaks']),
+        after: numbers(after['peaks']),
+        seconds: ((after['info'] as Json)['seconds'] as num).toDouble(),
+        start: ((job['stats'] as Json?)?['start'] as num? ?? 0).toDouble(),
+      );
+    } catch (e) {
+      debugPrint('waveform: $e');
+      lostSounds.add(id); // for example: the user deleted the result
+    }
+    _changed();
   }
 
   // --- video ---

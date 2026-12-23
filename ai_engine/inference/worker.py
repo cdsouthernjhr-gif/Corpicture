@@ -58,7 +58,7 @@ def main():
         except Exception as e:
             send(error=f"Cannot start the AI model: {e}", code="MODEL_FAILED")
             return EXIT_PROVIDER
-        session = sessions if task.video else next(iter(sessions.values()), None)
+        session = sessions if task.timed else next(iter(sessions.values()), None)
 
         def check():
             used = proc.memory_info().rss

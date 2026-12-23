@@ -1,6 +1,7 @@
 """What each job type runs. Add a feature here, with its own module and model."""
 from collections import namedtuple
 
+from ..audio import restore as sound
 from ..image import colorize, edit, faces, repair, tint, upscale
 from ..video import movie, scenes
 
@@ -11,11 +12,12 @@ MODELS = {
     "lama-opencv": Options(False, False),
     "ddcolor-tiny-fp16": Options(False, True),
     "gfpgan-1.4": Options(False, True),
+    "deepfilternet3": Options(False, False),
 }
 
 # models: the ids a job needs, or a function of its settings. Photo tasks get the one session (or None),
-# video tasks a dict of sessions.
-Task = namedtuple("Task", "run ram models video")
+# video and audio tasks (timed) a dict of sessions.
+Task = namedtuple("Task", "run ram models timed")
 TASKS = {
     "photo_upscale": Task(upscale.run, upscale.ram_bytes, ["realesr-general-x4v3"], False),
     "photo_repair": Task(repair.run, repair.ram_bytes, ["lama-opencv"], False),
@@ -26,6 +28,8 @@ TASKS = {
     "video_scenes": Task(scenes.run, scenes.ram_bytes, [], True),
     "video_preview": Task(movie.preview, movie.ram_bytes, movie.models, True),
     "video_restore": Task(movie.run, movie.ram_bytes, movie.models, True),
+    "audio_preview": Task(sound.preview, sound.ram_bytes, sound.models, True),
+    "audio_restore": Task(sound.run, sound.ram_bytes, sound.models, True),
 }
 
 

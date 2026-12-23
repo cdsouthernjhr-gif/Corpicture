@@ -22,6 +22,8 @@ String jobTitle(Json job) {
     'video_scenes' => 'Find scenes',
     'video_preview' => 'Preview a frame',
     'video_restore' => 'Restore video',
+    'audio_preview' => 'Preview sound',
+    'audio_restore' => 'Restore sound',
     'photo_upscale' when params['width'] != null || params['height'] != null =>
       'Resize to ${params['width'] ?? 'any'} × ${params['height'] ?? 'any'}',
     'photo_upscale' => params['scale'] == 1 ? 'Clean' : 'Upscale ${params['scale'] ?? ''}x',

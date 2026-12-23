@@ -9,6 +9,7 @@ import 'package:restoreai_studio/backend.dart';
 import 'package:restoreai_studio/pages/editor_page.dart';
 import 'package:restoreai_studio/main.dart';
 import 'package:restoreai_studio/mask_painter.dart';
+import 'package:restoreai_studio/sound_player.dart';
 
 Json job(int id, String status, {double progress = 0}) => {
   'id': id,
@@ -25,6 +26,34 @@ Json job(int id, String status, {double progress = 0}) => {
   'error': null,
   'note': null,
 };
+
+class FakeSound implements Sound {
+  static final all = <FakeSound>[];
+  FakeSound() {
+    all.add(this);
+  }
+  final moves = StreamController<Duration>.broadcast(), end = StreamController<void>.broadcast();
+  String? path;
+  double volume = 1;
+  Duration at = Duration.zero;
+  bool playing = false, closed = false;
+  @override
+  Future<void> open(String path) async => this.path = path;
+  @override
+  Future<void> play() async => playing = true;
+  @override
+  Future<void> pause() async => playing = false;
+  @override
+  Future<void> seek(Duration to) async => at = to;
+  @override
+  Future<void> setVolume(double volume) async => this.volume = volume;
+  @override
+  Stream<Duration> get position => moves.stream;
+  @override
+  Stream<void> get ended => end.stream;
+  @override
+  Future<void> dispose() async => closed = true;
+}
 
 class FakeApi implements Api {
   final stream = StreamController<Json>();
@@ -57,13 +86,29 @@ class FakeApi implements Api {
         'id': 1,
         'name': 'Family',
         'media': [
-          {'id': 1, 'path': 'missing.png', 'width': 800, 'height': 600, 'size_bytes': 5000},
+          {'id': 1, 'kind': 'photo', 'path': 'missing.png', 'width': 800, 'height': 600, 'size_bytes': 5000},
           {'id': 9, 'kind': 'video', 'path': 'film.mp4', 'width': 640, 'height': 480, 'size_bytes': 5000},
         ],
       },
       '/media/1/edit/preview' => <String, dynamic>{
         // One gray pixel.
         'jpeg': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
+      },
+      '/projects/1/media' => <String, dynamic>{'id': 12, 'kind': 'audio'},
+      '/media/12/sound' => <String, dynamic>{
+        'path': 'tape.ogg',
+        'info': <String, dynamic>{'audio': 'vorbis', 'seconds': 100.0, 'sample_rate': 44100, 'channels': 2},
+        'peaks': [0.1, 0.5, 0.2],
+        'lufs': -30.2,
+        'hum': 50,
+      },
+      _ when path.startsWith('/jobs/') && path.endsWith('/listen') => <String, dynamic>{
+        'path': '${path.split('/')[2]}.wav',
+      },
+      '/media/12/listen' => <String, dynamic>{'path': 'listen.m4a'},
+      _ when path.contains('/waveform') => <String, dynamic>{
+        'info': <String, dynamic>{'seconds': path.startsWith('/jobs/30/') ? 15.0 : 100.0},
+        'peaks': [0.1, 0.3],
       },
       '/media/9/estimate' => <String, dynamic>{'temp_gb': 0.1, 'result_gb': 0.1, 'disk_free_gb': 200, 'ram_gb': 0.6},
       '/media/9/video' => <String, dynamic>{
@@ -173,7 +218,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     }
-    for (final entry in ['Audio Restoration', 'Device Bridge', 'Cloud']) {
+    for (final entry in ['Device Bridge', 'Cloud']) {
       await tester.tap(find.widgetWithText(ListTile, entry), warnIfMissed: false);
       expect(state.page, Place.dashboard);
     }
@@ -483,5 +528,68 @@ void main() {
     expect((state.video!.options['settings'] as Json)['deblock'], true);
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'HD Upscale')).selected, true);
     expect(api.calls, contains('POST /media/9/estimate'));
+  });
+
+  testWidgets('sound: settings are sent, and original and result are compared at the same place', (tester) async {
+    final (api, state) = await open(tester);
+    FakeSound.all.clear();
+    state.newSound = FakeSound.new;
+    await tester.runAsync(() => state.addSound('tape.ogg'));
+    state.go(Place.audio);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Hum of 50 Hz was found.'), findsOneWidget);
+    expect(state.sound!.options['hum'], 50, reason: 'hum that was found is removed unless the user says no');
+    expect(FakeSound.all.single.path, 'listen.m4a');
+
+    await tester.tap(find.text('Music'));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(find.byKey(const ValueKey('wave-0'))));
+    await tester.pump();
+    await tester.tap(find.text('Preview 15 seconds from here'));
+    await tester.pump();
+    final sent = api.lastBody! as Json;
+    expect(sent['start'], closeTo(50, 0.5));
+    expect((sent['sound'] as Json)['noise'], 'gentle');
+
+    Json sound(int id, String type, Json stats) => {
+      ...job(id, 'done'),
+      'type': type,
+      'media_id': 12,
+      'output_path': '$id.wav',
+      'stats': {'seconds': 2, 'peak_ram_mb': 200, ...stats},
+    };
+    api.stream.add({
+      'type': 'job',
+      'job': sound(30, 'audio_preview', {'before': 'before.wav', 'start': 50.0}),
+    });
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    final [_, before, after] = FakeSound.all;
+    expect((before.path, after.path), ('before.wav', '30.wav'));
+    expect(find.text('0:50 / 1:05'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pump();
+    expect([before.playing, after.playing, before.volume, after.volume], [true, true, 0, 1]);
+    after.moves.add(const Duration(seconds: 6));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('0:56 / 1:05'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(SoundCompare), matching: find.text('Original')).last);
+    await tester.pump();
+    expect([before.playing, after.playing, before.volume, after.volume], [true, true, 1, 0]);
+
+    // A finished recording is shown as soon as it is newer than the preview.
+    await tester.tap(find.text('Restore recording'));
+    await tester.pump();
+    expect(api.calls, contains('POST /media/12/sound/restore'));
+    api.stream.add({'type': 'job', 'job': sound(31, 'audio_restore', {})});
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(FakeSound.all.last.path, '31.wav');
+    expect(before.closed && after.closed, isTrue);
+    expect(tester.takeException(), isNull);
   });
 }

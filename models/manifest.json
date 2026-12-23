@@ -120,9 +120,9 @@
       "providers": [
         "CPUExecutionProvider"
       ],
-      "peak_ram_mb_measured": null,
-      "status": "loads_in_ort",
-      "notes": "Three ONNX files load on CPU. Not run on audio yet. For speech, not music. Python wheels stop at Python 3.11.",
+      "peak_ram_mb_measured": {"stereo_30_min": 332},
+      "status": "tested_cpu",
+      "notes": "The three official files joined into one with tools/convert_deepfilternet_to_onnx.py. The result matches the official program to 44 dB. For speech, not music.",
       "tasks": [
         "speech_enhancement"
       ],
@@ -131,9 +131,11 @@
         "android_planned"
       ],
       "runtime": "onnxruntime",
-      "min_free_ram_mb": null,
-      "quality": "Speech",
-      "limits": "For speech, not for music."
+      "min_free_ram_mb": 550,
+      "quality": "Removes most background noise around a voice",
+      "limits": "For speech only. Music and singing are damaged. Very faint words can disappear.",
+      "bundled_file": "models/bundled/deepfilternet3.onnx",
+      "bundled_sha256": "469d49d4db859449b06fceb8d459a0e77bc5228d9f424c19a34c521729c6ce31"
     },
     {
       "id": "lama-opencv",

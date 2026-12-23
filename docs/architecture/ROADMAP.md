@@ -9,7 +9,7 @@
 | 2 | Enjin AI Windows | VERIFIED dalam CI Windows |
 | 3 | Foto Windows | VERIFIED dalam CI Windows |
 | 4 | Video Windows | VERIFIED dalam CI Windows |
-| 5 | Audio | NOT STARTED |
+| 5 | Audio Windows | TESTED pada Linux; lihat jadual di bawah |
 | 6 | AI pada Android | NOT STARTED |
 | 7 | Device Bridge | NOT STARTED |
 | 8 | Smart Processing Router | NOT STARTED |
@@ -27,13 +27,15 @@
 | Wajah (GFPGAN) | TESTED | Linux sahaja, dengan model sebenar |
 | Editor foto | VERIFIED | Windows CI; dipandu dengan tetikus pada Linux |
 | Video: penapis, babak, bingkai, eksport H.264/H.265 | VERIFIED | Windows CI |
+| Audio: bunyi latar, dengung, desis, klik, kelantangan, eksport | TESTED | Linux |
+| Audio: main balik dan pertukaran A/B | TESTED | Linux dengan peranti bunyi maya. Belum pernah pada Windows, kerana mesin CI tiada peranti bunyi |
+| Bunyi dibersihkan dalam video | TESTED | Linux |
 | Intel GPU (DirectML) | IMPLEMENTED | Belum pernah pada Intel GPU sebenar |
 | Android: projek, media, fakta peranti | VERIFIED | Emulator Android 14 (x86_64). Pemilih fail sistem dan telefon sebenar belum diuji |
 | Mod Windows Connected, Cloud | NOT STARTED | – |
 
 ## Syarat siap bagi phase seterusnya
 
-- **5 Audio:** buang bunyi latar, desis dan dengung; audio daripada video; A/B; ketepatan panjang disemak. DeepFilterNet3 (8 MB) diuji pada rakaman sebenar sebelum dipilih.
 - **6 Android:** pembesaran foto dengan ONNX Runtime di latar belakang, berhenti apabila panas atau bateri rendah, diukur pada telefon sebenar.
 - **7 Device Bridge:** pasangan QR, sambung semula selepas Wi-Fi terputus, token dibatalkan berhenti serta-merta.
 - **8 Router:** setiap cadangan mempunyai sebab yang boleh dibaca dan boleh ditukar.

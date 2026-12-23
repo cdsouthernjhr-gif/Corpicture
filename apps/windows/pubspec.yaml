@@ -39,6 +39,7 @@ dependencies:
     path: ../../packages/shared_core
   shared_ui:
     path: ../../packages/shared_ui
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:

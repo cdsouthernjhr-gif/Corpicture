@@ -12,19 +12,25 @@ Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan 
 | `POST /models/{id}/install, /pause, /cancel, /verify` · `DELETE /models/{id}` | Muat turun (juga menyambung), jeda, buang, semak, padam |
 | `GET, POST /projects` · `GET, PUT, DELETE /projects/{id}` | Projek |
 | `POST /projects/{id}/duplicate, /export` · `POST /projects/import` | Salin, eksport, import (`as_copy`) |
-| `POST /projects/{id}/media` · `DELETE /media/{id}` | Tambah dan keluarkan media |
+| `POST /projects/{id}/media` · `DELETE /media/{id}` | Tambah dan keluarkan media (`sound_only` untuk bunyi video sahaja) |
 | `POST /media/{id}/damage` · `GET /media/{id}/faces` | Cari calar dan wajah |
 | `POST /media/{id}/edit/preview` | Pratonton editor |
 | `GET /media/{id}/video` · `POST /media/{id}/scenes/find` | Butiran video, cari babak |
 | `PUT /media/{id}/scenes` · `POST /media/{id}/scenes/split, /scenes/{sid}/merge` | Ubah babak |
 | `GET /media/{id}/thumbs, /frames/{n}` · `POST /media/{id}/frames/{n}/edit, /frames/reset` · `PUT /media/{id}/frames` | Bingkai |
 | `POST /media/{id}/estimate, /preview, /restore` | Anggaran, pratonton, pemulihan video |
+| `GET /media/{id}/sound` | Fakta, bentuk gelombang, kelantangan dan dengung. Panggilan pertama membaca seluruh rakaman |
+| `POST /media/{id}/sound/preview, /sound/restore` | Pratonton 15 saat (`start`), pemulihan penuh (`sound`, `folder`) |
+| `POST /media/{id}/listen, /jobs/{id}/listen` | Fail yang boleh dimainkan Windows: fail itu sendiri atau salinan FLAC |
+| `GET /jobs/{id}/waveform` | Bentuk gelombang hasil (`before=true` untuk bahagian asal pratonton) |
 | `GET, POST /jobs` · `POST /jobs/{id}/cancel, /pause, /resume` | Baris gilir |
 | `WS /events` | Perubahan kerja, model dan penggunaan secara langsung |
 
 Ralat: `{"detail", "code", "cause", "fix", "retry"}`. Kod penuh ada dalam `ai_engine/core/errors.py`.
 
 Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
+
+Tetapan `sound`: `noise` (`off`, `speech`, `gentle`), `strength`, `hiss`, `clarity` (0–1), `hum` (0, 50, 60), `clicks`, `normalize`, `volume` (dB), `format` (`wav`, `flac`, `mp3`, `m4a`), `quality`. Untuk video, hantar `sound` bersama `export.audio = "restore"`.
 
 ## Kontrak fail projek
 

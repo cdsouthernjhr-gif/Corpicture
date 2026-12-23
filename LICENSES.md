@@ -13,7 +13,7 @@ Projek ini dibina untuk **kegunaan sendiri, bukan komersial**. Semak semula sena
 | DDColor tiny | Apache-2.0 | Tidak; dimuat turun dengan izin | |
 | GFPGAN 1.4 | Apache-2.0 dengan bahagian bukan komersial | Tidak; dimuat turun dengan izin | **Kegunaan peribadi sahaja** |
 | CodeFormer | S-Lab 1.0 | Tidak | **Bukan komersial**; tidak digunakan |
-| DeepFilterNet3 | MIT atau Apache-2.0 | Tidak | Dirancang untuk Phase 5 |
+| DeepFilterNet3 | MIT atau Apache-2.0 | Ya | Tiga fail rasmi digabungkan menjadi satu |
 
 Sumber, versi dan SHA-256 ada dalam `models/manifest.json`.
 
@@ -27,6 +27,7 @@ Sumber, versi dan SHA-256 ada dalam `models/manifest.json`.
 | Pillow | MIT-CMU |
 | NumPy, Uvicorn, Flutter | BSD-3-Clause |
 | Python | PSF |
+| audioplayers | MIT |
 | sqflite | BSD-2-Clause |
 
 Lesen penuh pakej Flutter dipaparkan dalam aplikasi Android di **Settings → Licenses**.

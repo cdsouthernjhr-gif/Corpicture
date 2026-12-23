@@ -12,7 +12,7 @@
 | Video, penapis biasa | FFmpeg dan OpenCV | Diuji, lebih laju daripada masa main bagi video kecil | Boleh melalui MediaCodec; ditulis semula | Tidak perlu |
 | Video, AI setiap bingkai | general x4v3 | Diuji; 1 minit video mengambil masa berjam-jam | Tidak dicadangkan; bateri dan haba | **Pilihan terbaik** |
 | Tambah bingkai | Penapis FFmpeg | Diuji; pergerakan pantas boleh kabur | Tidak dirancang | Model khas mungkin |
-| Bunyi pertuturan | DeepFilterNet3, 8 MB | Dimuatkan sahaja; Phase 5 | Dijangka sesuai | Tidak perlu |
+| Bunyi pertuturan | DeepFilterNet3, 8 MB | Diuji: kira-kira 15 kali lebih laju daripada masa main, RAM 332 MB | Dijangka sesuai | Tidak perlu |
 
 ## Keputusan
 

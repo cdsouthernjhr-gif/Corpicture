@@ -21,7 +21,7 @@ Garis putus-putus ke Device Bridge dan Cloud **belum dibina**.
 | `apps/windows`, `apps/android` | Dua aplikasi Flutter |
 | `packages/shared_core` | Kontrak data, lokasi pemprosesan, fail projek; tiada antara muka |
 | `packages/shared_ui` | Tema, komponen, paparan sebelum/selepas |
-| `ai_engine` | Pemprosesan foto dan video, pemilihan CPU/GPU, pengurus model; tidak tahu tentang HTTP atau pangkalan data |
+| `ai_engine` | Pemprosesan foto, video dan audio, pemilihan CPU/GPU, pengurus model; tidak tahu tentang HTTP atau pangkalan data |
 | `windows_engine` | API tempatan, baris gilir, projek |
 | `database` | Migrasi SQL dan skema fail projek; juga pakej Dart untuk Android |
 | `models` | `manifest.json` dan dua model kecil |

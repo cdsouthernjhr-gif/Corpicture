@@ -14,6 +14,7 @@ from ai_engine.core.errors import JobError, explain
 from ai_engine.core.imaging import load_image
 from ai_engine.inference.probe import CPU, DML
 from ai_engine.core.paths import ROOT
+from ai_engine.audio import restore
 from ai_engine.image import upscale
 from ai_engine.inference.tasks import MODELS, TASKS, models_for
 from ai_engine.video import movie
@@ -23,7 +24,7 @@ from ..storage.temp import GB, StorageError, TempStore
 
 log = logging.getLogger("restoreai.jobs")
 TILES = {"lite": 128, "balanced": 256}
-LONG = ("strokes", "scenes", "frames", "info", "folder", "stamp")
+LONG = ("strokes", "scenes", "frames", "info", "folder", "stamp", "sound_info")
 UNFINISHED = ("queued", "running", "interrupted")  # these may still need their temporary files
 
 
@@ -218,8 +219,8 @@ class JobQueue:
                                "Install it, then try again.", "MODEL_MISSING")
         if not Path(job["source_path"]).is_file():
             raise JobError("The original file was moved or deleted.", "FILE_MISSING")
-        if task.video:
-            w, h = params["info"]["width"], params["info"]["height"]
+        if task.timed:
+            w, h = params["info"].get("width"), params["info"].get("height")  # none for sound
             need = task.ram(w, h, params)
         else:
             h, w = load_image(job["source_path"]).shape[:2]
@@ -232,7 +233,8 @@ class JobQueue:
             raise JobError(f"This needs about {need / GB:.1f} GB of memory but only "
                                    f"{available / GB:.1f} GB is free. Close other programs and resume the job.", "INSUFFICIENT_RAM")
         temp = self.store().reserve(job["id"], {"photo_upscale": lambda: upscale.temp_bytes(w, h),
-                                                 "video_restore": lambda: movie.temp_bytes(params)}.get(job["type"], int)())
+                                                 "video_restore": lambda: movie.temp_bytes(params),
+                                                 "audio_restore": lambda: restore.temp_bytes(params)}.get(job["type"], int)())
         out_dir = Path((params.get("export") or {}).get("folder") or self.output_dir(job["project_id"]))
 
         profile = s.profile

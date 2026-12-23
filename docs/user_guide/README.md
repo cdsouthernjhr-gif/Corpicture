@@ -25,6 +25,19 @@ Pada perbandingan sebelum/selepas: seret garis, tatal untuk zum, atau tekan ikon
 5. **File format**: H.264 boleh dimainkan di mana-mana; H.265 lebih kecil tetapi lebih perlahan.
 6. **Restore video**. Kerja boleh dijeda dan disambung, walaupun selepas aplikasi ditutup.
 
+Bunyi asal dikekalkan melainkan anda memilih **Sound → Remove noise** dalam *File format*.
+
+## Audio
+
+1. **Audio Restoration** → pilih rakaman, atau video untuk mengambil bunyinya sahaja.
+2. **Background noise**: *Speech* untuk percakapan; *Music* untuk muzik, nyanyian atau rakaman campuran. *Speech* merosakkan muzik.
+3. Dengung elektrik dikesan sendiri. Naikkan **Hiss** untuk desis pita dan hidupkan **Remove clicks and pops** untuk piring hitam.
+4. Tekan pada gelombang untuk memilih tempat, kemudian **Preview 15 seconds from here**.
+5. Semasa bunyi dimainkan, tukar antara **Original** dan **Restored**. Jika perkataan perlahan hilang, turunkan **Strength**.
+6. **Restore recording** menyimpan fail baharu; fail asal tidak disentuh.
+
+Aplikasi tidak boleh mengembalikan perkataan yang memang tidak kedengaran dalam rakaman. *Bring to normal loudness* menjadikan hasil lebih kuat, jadi bandingkan kejelasan, bukan kekuatan.
+
 ## Projek
 
 Setiap projek boleh dieksport sebagai fail kecil dan dibuka pada PC atau Android. Foto dan video **tidak** termasuk dalam fail itu.
