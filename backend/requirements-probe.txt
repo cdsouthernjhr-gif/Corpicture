@@ -1,0 +1,4 @@
+numpy>=1.26,<3
+psutil>=6,<8
+onnxruntime-directml==1.24.4; sys_platform == "win32"
+onnxruntime==1.24.4; sys_platform != "win32"

@@ -1,0 +1,5 @@
+# Hardware reports describe a real PC; keep them out of git
+reports/
+.venv*/
+__pycache__/
+.pytest_cache/

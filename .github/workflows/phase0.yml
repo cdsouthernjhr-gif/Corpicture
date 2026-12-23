@@ -1,0 +1,29 @@
+name: phase0
+on: push
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: powershell -ExecutionPolicy Bypass -File tests\hardware_rules.tests.ps1
+      - run: |
+          powershell -ExecutionPolicy Bypass -File scripts\hardware_report.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Content reports\hardware_report.json -Raw
+          $r = Get-Content reports\hardware_report.json -Raw | ConvertFrom-Json
+          if ($r.problems.Count -or -not $r.cpu.model -or -not $r.volumes.Count -or -not $r.ram.total_gb) { throw 'incomplete report' }
+      - run: powershell -ExecutionPolicy Bypass -File scripts\verify_environment.ps1 -Yes
+      - name: Second run reuses the installed packages
+        run: powershell -ExecutionPolicy Bypass -File scripts\verify_environment.ps1
+      - run: |
+          .venv-probe\Scripts\python -m pip install -q pytest
+          .venv-probe\Scripts\python -m pytest -q tests
