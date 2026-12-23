@@ -200,16 +200,18 @@ class Store {
   /// All jobs, newest first.
   Future<List<Json>> jobs() async => (await db.query('restoration_jobs', orderBy: 'id DESC')).map(job).toList();
 
-  Future<int> addJob(Json media, String type, Json params) => db.transaction((t) async {
+  /// [pc]: the paired PC that does the work, or null for this device.
+  Future<int> addJob(Json media, String type, Json params, {String? pc}) => db.transaction((t) async {
     final id = await t.insert('restoration_jobs', {
       'project_id': media['project_id'],
       'media_id': media['id'],
       'type': type,
       'status': 'queued',
-      'location': ProcessingLocation.localAndroid.id,
+      'location': (pc == null ? ProcessingLocation.localAndroid : ProcessingLocation.localWindows).id,
+      'device_id': pc,
       'params': jsonEncode(params),
       'source_path': media['path'],
-      'provider': 'CPU',
+      if (pc == null) 'provider': 'CPU',
       'created_at': now(),
     });
     await _touch(t, media['project_id'] as int);

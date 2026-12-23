@@ -25,6 +25,7 @@ enum Place {
   audio('Audio', Area.audio),
   projects('Projects', Area.projects),
   models('AI Models', Area.models),
+  bridge('Device Bridge', Area.bridge),
   queue('Jobs', Area.queue),
   hardware('Hardware', Area.hardware),
   settings('Settings', Area.settings);
@@ -34,7 +35,7 @@ enum Place {
   final Area section;
 }
 
-enum Area { dashboard, photo, video, audio, projects, models, queue, hardware, settings }
+enum Area { dashboard, photo, video, audio, projects, models, bridge, queue, hardware, settings }
 
 /// What the user did in the photo editor, with undo and redo.
 class EditHistory {
@@ -286,6 +287,8 @@ class AppState extends ChangeNotifier {
         unawaited(_loadHardware());
       case 'models':
         unawaited(_loadModels());
+      case 'bridge':
+        unawaited(_bridgeChanged());
     }
     _changed();
   }
@@ -311,6 +314,57 @@ class AppState extends ChangeNotifier {
     models = _list(await api!.send('DELETE', '/models/$id'));
     _changed();
   }
+
+  // Device Bridge
+
+  Json? bridge;
+  DateTime _pairingEnds = DateTime.now();
+  bool _bridgeWaits = false;
+  int get pairingLeft => _pairingEnds.difference(DateTime.now()).inSeconds;
+
+  void _setBridge(Object? answer) {
+    String work(Json? b) => jsonEncode([
+      for (final j in b?['jobs'] as List? ?? const []) [(j as Json)['id'], j['status']],
+    ]);
+    final old = bridge;
+    bridge = answer as Json;
+    final left = (bridge!['pairing'] as Json?)?['seconds_left'] as num?;
+    if (left != null) _pairingEnds = DateTime.now().add(Duration(seconds: left.toInt()));
+    // Work from phones adds projects and jobs, and takes them away again.
+    if (old != null && work(old) != work(bridge)) unawaited(_reloadLists());
+    _changed();
+  }
+
+  Future<void> _reloadLists() async {
+    try {
+      jobs = _list(await api!.send('GET', '/jobs'));
+      await _loadProjects();
+    } catch (e) {
+      debugPrint('lists: $e');
+    }
+  }
+
+  Future<void> loadBridge() async => _setBridge(await api!.send('GET', '/bridge'));
+
+  /// During a transfer there are many of these messages. One question a second is enough.
+  Future<void> _bridgeChanged() async {
+    if (_bridgeWaits) return;
+    _bridgeWaits = true;
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    _bridgeWaits = false;
+    if (_disposed) return;
+    try {
+      await loadBridge();
+    } catch (e) {
+      debugPrint('bridge: $e');
+    }
+  }
+
+  Future<void> changeBridge(Json values) async => _setBridge(await api!.send('PUT', '/bridge', values));
+  Future<void> openPairing() async => _setBridge(await api!.send('POST', '/bridge/pairing'));
+  Future<void> closePairing() async => _setBridge(await api!.send('DELETE', '/bridge/pairing'));
+  Future<void> removePhone(String id) async => _setBridge(await api!.send('DELETE', '/bridge/devices/$id'));
+  Future<void> cancelPhoneJob(int id) async => _setBridge(await api!.send('POST', '/bridge/jobs/$id/cancel'));
 
   /// Turns automatic scratch detection on (with this sensitivity) or off (null).
   Future<void> suggestDamage(int id, double? sensitivity) async {

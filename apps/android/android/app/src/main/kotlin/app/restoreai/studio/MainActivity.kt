@@ -25,6 +25,14 @@ import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Size
+import app.restoreai.engine.Finder
+import app.restoreai.engine.JobError
+import app.restoreai.engine.PairLink
+import app.restoreai.engine.Pairing
+import app.restoreai.engine.PcLink
+import app.restoreai.engine.Place
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.CaptureActivity
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -37,6 +45,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 private const val PICK = 7001
+private const val SCAN = 7002
 private const val SPARE_BYTES = 200L * 1024 * 1024
 
 class AppError(val code: String, message: String) : Exception(message)
@@ -45,7 +54,11 @@ class AppError(val code: String, message: String) : Exception(message)
 class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val network = Executors.newSingleThreadExecutor() // a PC that does not answer must not hold up the rest
     private var picking: MethodChannel.Result? = null
+    private var scanning: MethodChannel.Result? = null
+    private var pairing: Pairing? = null
+    private var code: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -64,6 +77,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         Jobs.listener = null // the work itself goes on in its service
         worker.shutdown() // a copy that is running may finish
+        network.shutdown()
         super.onDestroy()
     }
 
@@ -96,14 +110,81 @@ class MainActivity : FlutterActivity() {
             }
             "stopJob" -> run(result) {
                 Jobs.open(applicationContext)
-                Jobs.stop(call.argument("id")!!, if (call.argument<Boolean>("keep") == true) "interrupted" else "cancelled")
+                val keep = call.argument<Boolean>("keep") == true
+                val idle = Jobs.stop(call.argument("id")!!, if (keep) "interrupted" else "cancelled")
+                if (idle?.onPc == true && !keep) network.execute { Runner(applicationContext, idle) {}.cancelOnPc() }
             }
             "forgetJob" -> run(result) {
                 Jobs.open(applicationContext)
                 Jobs.forget(call.argument("id")!!)
             }
+            "scan" -> scan(result)
+            "pcs" -> run(result) { Pcs.list(applicationContext) }
+            "pcSearch" -> run(result, network) {
+                Finder.search().map { mapOf("id" to it.id, "name" to it.name, "host" to it.place.host, "port" to it.place.port) }
+            }
+            "pcPairBegin" -> run(result, network) { beginPairing(call) }
+            "pcPairFinish" -> run(result, network) { finishPairing(call.argument("code")) }
+            "pcAbout" -> run(result, network) { Pcs.ask(applicationContext, call.argument("id")!!, PcLink::about).toString() }
+            "pcRemove" -> run(result, network) {
+                val id: String = call.argument("id")!!
+                try {
+                    Pcs.ask(applicationContext, id, PcLink::leave)
+                    true
+                } catch (_: IOException) {
+                    false // the PC is off; the user is told to remove the phone there too
+                } catch (_: JobError) {
+                    true // the PC had already removed it
+                } finally {
+                    Pcs.remove(applicationContext, id)
+                }
+            }
             else -> result.notImplemented()
         }
+    }
+
+    // Windows PCs
+
+    private fun scan(result: MethodChannel.Result) {
+        if (scanning != null) return result.error("BUSY", "The camera is already open.", null)
+        scanning = result
+        @Suppress("DEPRECATION")
+        startActivityForResult(
+            Intent(this, CaptureActivity::class.java).setAction(Intents.Scan.ACTION)
+                .putExtra(Intents.Scan.FORMATS, "QR_CODE")
+                .putExtra(Intents.Scan.BEEP_ENABLED, false)
+                .putExtra(Intents.Scan.ORIENTATION_LOCKED, false)
+                .putExtra(Intents.Scan.PROMPT_MESSAGE, "Point the camera at the QR code on the PC"),
+            SCAN,
+        )
+    }
+
+    /** From a QR code, or with the address of a PC and a code the user types later. Tells which PC answered. */
+    private fun beginPairing(call: MethodCall): Map<String, Any?> {
+        val link = call.argument<String>("link")?.let(PairLink::parse)
+        val places = link?.places ?: listOf(Place(call.argument("host")!!, call.argument("port")!!))
+        code = link?.code
+        pairing = null
+        var problem: IOException? = null
+        for (place in places) {
+            val p = Pairing(PcLink(place, link?.fingerprint), Pcs.phoneId(applicationContext), Pcs.phoneName(applicationContext))
+            try {
+                p.begin()
+            } catch (e: IOException) {
+                problem = e
+                continue
+            }
+            pairing = p
+            return mapOf("id" to p.id, "name" to p.name, "host" to place.host)
+        }
+        throw problem!!
+    }
+
+    private fun finishPairing(typed: String?) {
+        val p = pairing ?: throw AppError("PAIRING_FAILED", "Start pairing again.")
+        pairing = null
+        val token = p.finish(code ?: typed ?: "")
+        Pcs.add(applicationContext, p.id, p.name, p.fingerprint, p.place, token)
     }
 
     /** The work goes on when the app is left. The notification that shows it needs a permission since Android 13. */
@@ -116,13 +197,23 @@ class MainActivity : FlutterActivity() {
         WorkService.start(applicationContext)
     }
 
-    private fun run(result: MethodChannel.Result, work: () -> Any?) {
-        worker.execute {
+    private fun run(result: MethodChannel.Result, on: java.util.concurrent.Executor = worker, work: () -> Any?) {
+        on.execute {
             try {
                 val value = work()
                 main.post { result.success(if (value == Unit) null else value) }
             } catch (e: AppError) {
                 main.post { result.error(e.code, e.message, null) }
+            } catch (e: JobError) {
+                main.post { result.error(e.code, e.message, null) }
+            } catch (e: IOException) {
+                main.post {
+                    if (on === network) {
+                        result.error("PC_UNREACHABLE", "The PC does not answer. Open RestoreAI Studio there and use the same Wi-Fi.", null)
+                    } else {
+                        result.error("DEVICE_ERROR", "A file could not be read or written.", null)
+                    }
+                }
             } catch (e: Exception) {
                 main.post { result.error("DEVICE_ERROR", "Android reported a problem: ${e.javaClass.simpleName}.", null) }
             }
@@ -151,6 +242,16 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == SCAN) {
+            val asked = scanning
+            scanning = null
+            if (data?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true) {
+                asked?.error("NO_CAMERA", "Android did not allow the camera. Choose the PC from the list and type its code instead.", null)
+            } else {
+                asked?.success(if (resultCode == Activity.RESULT_OK) data?.getStringExtra(Intents.Scan.RESULT) else null)
+            }
+            return
+        }
         if (requestCode != PICK) {
             @Suppress("DEPRECATION")
             return super.onActivityResult(requestCode, resultCode, data)

@@ -7,7 +7,7 @@ apk=$folder/app-arm64-v8a-release.apk
 aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
 info=$("$aapt" dump badging "$apk")
 echo "$info" | grep -E "^package|minSdk|sdkVersion|uses-permission|native-code" || true
-wanted="FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC FOREGROUND_SERVICE_MEDIA_PROCESSING INTERNET POST_NOTIFICATIONS WAKE_LOCK"
+wanted="CAMERA FOREGROUND_SERVICE FOREGROUND_SERVICE_DATA_SYNC FOREGROUND_SERVICE_MEDIA_PROCESSING INTERNET POST_NOTIFICATIONS WAKE_LOCK"
 found=$(echo "$info" | grep -oP "uses-permission: name='android\.permission\.\K[A-Z_]+" | sort -u | xargs)
 [ "$found" = "$wanted" ] || { echo "The permissions are different: $found"; exit 1; }
 manifest=$("$aapt" dump xmltree --file AndroidManifest.xml "$apk")

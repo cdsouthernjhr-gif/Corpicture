@@ -19,6 +19,12 @@ CODES = {
     "PROJECT_INVALID": ("This is not a RestoreAI project file, or it is damaged.", "Export the project again.", False),
     "BUSY": ("Other work must end first.", "Wait for running jobs or cancel them.", True),
     "NOT_FOUND": ("The item no longer exists.", "Refresh the page.", False),
+    "NOT_SUPPORTED": ("This device cannot do this work.", "Do it in the app on the PC.", False),
+    "FILE_TOO_LARGE": ("The file is larger than allowed.", "Use a shorter or smaller file.", False),
+    "PAIRING_CLOSED": ("The PC is not waiting for a phone, or the code is too old.", "Make a new code on the PC.", True),
+    "PAIRING_FAILED": ("The code does not match.", "Check the code on the PC and try again.", True),
+    "NOT_PAIRED": ("The PC does not accept this phone any more.", "Pair the phone with the PC again.", False),
+    "PC_UNREACHABLE": ("The PC is off, asleep or in another network.", "Open RestoreAI Studio on the PC and use the same Wi-Fi.", True),
     "INVALID_INPUT": ("A value is not allowed.", "Check the values.", False),
 }
 

@@ -3,6 +3,7 @@ import 'package:shared_core/shared_core.dart';
 import 'package:shared_ui/shared_ui.dart';
 
 import 'app_state.dart';
+import 'pcs.dart';
 
 const _statusText = {
   'queued': 'Waiting',
@@ -124,7 +125,7 @@ class JobTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = job['status'] as String, active = status == 'running' || status == 'queued';
     final progress = (job['progress'] as num).toDouble(), stats = job['stats'] as Json?;
-    final here = job['location'] == ProcessingLocation.localAndroid.id;
+    final here = AppState.isOurs(job), onPc = job['device_id'] != null;
     void Function() act(Future<Object?> Function() f) =>
         () => attempt(context, f);
     return Card(
@@ -158,7 +159,10 @@ class JobTile extends StatelessWidget {
             if (job['error'] != null)
               SelectableText('${job['error']}', style: TextStyle(color: statusColors['failed'])),
             if (status == 'done' && stats?['seconds'] != null)
-              Text('Made on this device in ${shortTime(stats!['seconds'] as num)}', style: mutedText(context)),
+              Text(
+                'Made on ${onPc ? 'the PC' : 'this device'} in ${shortTime(stats!['seconds'] as num)}',
+                style: mutedText(context),
+              ),
             Wrap(
               children: [
                 if (status == 'done' && onShow != null && job['output_path'] != null)
@@ -205,8 +209,8 @@ class PhotoActions extends StatelessWidget {
   final Json media;
 
   Future<void> _open(BuildContext context, String type, Widget page) async {
-    final model = state.modelFor(type);
-    if (model['ready'] != true) {
+    final model = state.pc == null ? state.modelFor(type) : null; // a PC has its own models
+    if (model != null && model['ready'] != true) {
       final job = model['job'] as Json?;
       if (job == null || job['status'] == 'interrupted') return askDownload(context, state, model);
       return attempt(context, () async => 'The AI model is still being downloaded.');
@@ -220,6 +224,7 @@ class PhotoActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        WherePicker(state, types: const ['photo_upscale', 'photo_repair', 'photo_colorize', 'photo_face']),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -239,6 +244,12 @@ class PhotoActions extends StatelessWidget {
               icon: const Icon(Icons.palette_outlined),
               label: const Text('Add color'),
             ),
+            if (state.pc != null)
+              FilledButton.tonalIcon(
+                onPressed: () => _open(context, 'photo_face', FacePage(state, media)),
+                icon: const Icon(Icons.face_retouching_natural_outlined),
+                label: const Text('Restore faces'),
+              ),
           ],
         ),
         for (final m in small) ModelTile(state, m),
@@ -248,7 +259,7 @@ class PhotoActions extends StatelessWidget {
 }
 
 /// Starts the work and goes back to the photo, where the progress is shown.
-Future<void> _start(BuildContext context, AppState state, Json media, String type, Json params) =>
+Future<void> startWork(BuildContext context, AppState state, Json media, String type, Json params) =>
     attempt(context, () async {
       await state.restore(media, type, params);
       if (context.mounted) Navigator.pop(context);
@@ -303,7 +314,7 @@ class _EnlargePageState extends State<EnlargePage> {
           ),
           const SizedBox(height: 20),
           FilledButton(
-            onPressed: () => _start(context, widget.state, widget.media, 'photo_upscale', {'scale': scale}),
+            onPressed: () => startWork(context, widget.state, widget.media, 'photo_upscale', {'scale': scale}),
             child: const Text('Start'),
           ),
         ],
@@ -380,7 +391,7 @@ class _RepairPageState extends State<RepairPage> {
                 FilledButton(
                   onPressed: strokes.every((s) => s.erase)
                       ? null
-                      : () => _start(context, widget.state, widget.media, 'photo_repair', {
+                      : () => startWork(context, widget.state, widget.media, 'photo_repair', {
                           'strokes': [for (final s in strokes) s.toJson()],
                         }),
                   child: const Text('Repair the marked places'),
@@ -422,7 +433,7 @@ class _ColorPageState extends State<ColorPage> {
           ),
           const SizedBox(height: 20),
           FilledButton(
-            onPressed: () => _start(context, widget.state, widget.media, 'photo_colorize', {
+            onPressed: () => startWork(context, widget.state, widget.media, 'photo_colorize', {
               'strength': strength,
               'saturation': saturation,
               'warmth': warmth,
@@ -515,6 +526,7 @@ class _SoundPanelState extends State<SoundPanel> {
         for (final j in jobs)
           JobTile(state, j, key: ValueKey(j['id']), onShow: () => setState(() => shown = j['id'] as int)),
         const SizedBox(height: 6),
+        if (!video) WherePicker(state, types: const ['audio_restore']),
         SegmentedButton<String>(
           showSelectedIcon: false,
           segments: const [
@@ -557,6 +569,7 @@ class _SoundPanelState extends State<SoundPanel> {
             onChanged: (v) => set('format', v ? 'm4a' : 'wav'),
           ),
         const SizedBox(height: 8),
+        // A preview is short, so it is always made here.
         OutlinedButton(
           onPressed: busy
               ? null
@@ -581,7 +594,7 @@ class _SoundPanelState extends State<SoundPanel> {
         const SizedBox(height: 6),
         Text(
           video
-              ? 'The pictures of the video are copied without any change. Restoring them needs the Windows app.'
+              ? 'The pictures of the video are copied without any change. Restoring them needs a Windows PC.'
               : 'Always compare with the original. Strong settings can remove faint words.',
           style: muted,
         ),

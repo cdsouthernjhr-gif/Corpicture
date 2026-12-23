@@ -6,6 +6,7 @@ import 'package:shared_ui/shared_ui.dart';
 import 'app_state.dart';
 import 'backend.dart';
 import 'pages/audio_page.dart';
+import 'pages/bridge_page.dart';
 import 'pages/editor_page.dart';
 import 'pages/pages.dart';
 import 'pages/projects_page.dart';
@@ -56,7 +57,7 @@ const _menu = <(IconData, String, Area?, int?)>[
   (Icons.graphic_eq_outlined, 'Audio Restoration', Area.audio, null),
   (Icons.folder_outlined, 'Projects', Area.projects, null),
   (Icons.memory_outlined, 'AI Models', Area.models, null),
-  (Icons.phonelink_outlined, 'Device Bridge', null, 7),
+  (Icons.phonelink_outlined, 'Device Bridge', Area.bridge, null),
   (Icons.cloud_outlined, 'Cloud', null, 9),
   (Icons.queue_outlined, 'Jobs', Area.queue, null),
   (Icons.monitor_heart_outlined, 'Hardware', Area.hardware, null),
@@ -167,6 +168,7 @@ class Shell extends StatelessWidget {
       Place.audio => AudioPage(state, key: ValueKey(('audio', state.soundId))),
       Place.projects => ProjectsPage(state),
       Place.models => ModelsPage(state),
+      Place.bridge => BridgePage(state),
       Place.queue => QueuePage(state),
       Place.hardware => HardwarePage(state),
       Place.settings => SettingsPage(state),

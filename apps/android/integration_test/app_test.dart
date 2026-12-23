@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -11,6 +12,9 @@ import 'package:restoreai_android/main.dart';
 import 'package:shared_core/shared_core.dart';
 
 import 'samples.dart';
+
+/// Port and token of a real Windows backend next to the emulator, see tests/bridge_pc.sh.
+const _pc = String.fromEnvironment('BRIDGE');
 
 /// Runs on a device or emulator, with the real Android code, database and files.
 void main() {
@@ -205,6 +209,104 @@ void main() {
       await s.store.close();
     });
   });
+
+  testWidgets('work is done on a paired PC', skip: _pc.isEmpty, timeout: const Timeout(Duration(minutes: 8)), (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      var s = newAppState();
+      await s.start();
+      await _onPc('PUT', '/bridge', {'enabled': true});
+      Future<String> link() async {
+        final pairing = (await _onPc('POST', '/bridge/pairing'))['pairing'] as Json;
+        return (pairing['link'] as String).replaceFirst(RegExp('a=[^&]*'), 'a=10.0.2.2');
+      }
+
+      // Another certificate is not accepted, even with the right code.
+      final good = await link();
+      final other = good.replaceFirst(RegExp('f=[^&]*'), 'f=${'0' * 64}');
+      await expectLater(s.device.pairBegin(link: other), throwsA(isA<AppException>()));
+      final found = await s.device.pairBegin(link: good);
+      await s.pair();
+      expect(s.pcs.single['name'], found['name']);
+      await s.askPc(s.pcs.single['id'] as String);
+      expect(s.pcAbout.values.single['error'], null);
+      // The token is only stored encrypted, and nothing of it reaches the screen.
+      expect(s.pcs.single.keys, isNot(contains('token')));
+
+      final id = await s.createProject('On the PC');
+      final photo = await _add(s, id, 'photo', 'portrait.jpg', 'image/jpeg', turnedPhoto);
+      s.usePc(s.pcs.single['id'] as String);
+      var job = await _done(s, await s.restore(photo, 'photo_upscale', {'scale': 2}));
+      debugPrint('upscale on the PC: ${job['stats']}');
+      final large = await _look(job['output_path'] as String);
+      expect((large.width, large.height), (512, 640));
+      expect(_difference(await _look(photo['path'] as String), large), lessThan(12));
+
+      final noisy = await _add(s, id, 'audio', 'noisy.wav', 'audio/x-wav', _noisy(12));
+      job = await _done(
+        s,
+        await s.restore(noisy, 'audio_restore', {
+          'sound': {...defaultSound, 'noise': 'gentle', 'hum': -1, 'normalize': false, 'strength': 1.0},
+        }),
+      );
+      expect(((job['stats'] as Json)['peaks_after'] as List).length, 600);
+
+      final video = await _add(s, id, 'video', 'clip.mp4', 'video/mp4', smallVideo);
+      job = await _done(
+        s,
+        await s.restore(video, 'video_restore', {
+          'settings': {'denoise': 1, 'fade': 0.5},
+        }),
+      );
+      final facts = await s.device.mediaInfo(job['output_path'] as String, 'video');
+      expect((facts['width'], facts['height'], facts['codec'], facts['frames']), (128, 96, 'avc', 20));
+
+      // Nothing stays on the PC, except the lines in the list.
+      final left = await _onPc('GET', '/bridge');
+      expect({for (final j in left['jobs'] as List) (j as Json)['status']}, {'delivered'});
+
+      // The pairing survives a restart of the app, and ends at once when the PC removes the phone.
+      s.dispose();
+      await s.store.close();
+      s = newAppState();
+      await s.start();
+      final pc = s.pcs.single;
+      await s.askPc(pc['id'] as String);
+      expect(s.pcAbout.values.single['error'], null);
+      for (final d in (await _onPc('GET', '/bridge'))['devices'] as List) {
+        await _onPc('DELETE', '/bridge/devices/${(d as Json)['id']}');
+      }
+      s.usePc(pc['id'] as String);
+      final refused = await s.restore(s.media['photo']!.first, 'photo_upscale', {'scale': 2});
+      for (var i = 0; i < 300 && _job(s, refused)['status'] != 'failed'; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(_job(s, refused)['error_code'], 'NOT_PAIRED');
+      expect(await s.removePc(pc), null);
+      expect(s.pcs, isEmpty);
+      await s.deleteProject(id);
+      s.dispose();
+      await s.store.close();
+    });
+  });
+}
+
+/// What the user does on the PC. The emulator reaches the computer it runs on at 10.0.2.2.
+Future<Json> _onPc(String method, String path, [Json? body]) async {
+  final [port, token] = _pc.split(' ');
+  final client = HttpClient();
+  final request = await client.openUrl(method, Uri.parse('http://10.0.2.2:$port$path'));
+  request.headers.set('x-restoreai-token', token);
+  if (body != null) {
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode(body));
+  }
+  final answer = await request.close();
+  final text = await utf8.decodeStream(answer);
+  client.close();
+  expect(answer.statusCode, lessThan(300), reason: text);
+  return jsonDecode(text) as Json;
 }
 
 /// Brings a file into the app the same way as a chosen file.

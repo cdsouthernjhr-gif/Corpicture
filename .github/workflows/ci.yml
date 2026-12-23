@@ -85,8 +85,12 @@ jobs:
       - run: flutter build apk --release --split-per-abi && flutter build appbundle --release && ls -l build/app/outputs/*/release
         working-directory: apps/android
       - run: bash tests/android_package.sh
-      - name: Test the engine without a phone
-        run: apps/android/android/gradlew -p android_engine test --console=plain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m venv .venv && .venv/bin/pip install -q -r windows_engine/requirements.txt
+      - name: Test the engine, and the connection to the Windows backend, without a phone
+        run: PYTHON="$PWD/.venv/bin/python" bash tests/bridge_pc.sh apps/android/android/gradlew -p android_engine test --console=plain
       - name: Allow the emulator to use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -100,7 +104,7 @@ jobs:
           cores: 4
           profile: pixel_6
           disable-animations: true
-          script: bash tests/android_smoke.sh
+          script: PYTHON="$PWD/.venv/bin/python" bash tests/bridge_pc.sh bash tests/android_smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

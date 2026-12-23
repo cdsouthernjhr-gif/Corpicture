@@ -138,14 +138,15 @@ Future<String?> askName(
   required String title,
   String initial = '',
   String label = 'Project name',
+  String action = 'Save',
 }) => showDialog<String>(
   context: context,
-  builder: (_) => _NameDialog(title: title, initial: initial, label: label),
+  builder: (_) => _NameDialog(title: title, initial: initial, label: label, action: action),
 );
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.initial, required this.label});
-  final String title, initial, label;
+  const _NameDialog({required this.title, required this.initial, required this.label, required this.action});
+  final String title, initial, label, action;
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
@@ -175,7 +176,7 @@ class _NameDialogState extends State<_NameDialog> {
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      FilledButton(onPressed: _save, child: const Text('Save')),
+      FilledButton(onPressed: _save, child: Text(widget.action)),
     ],
   );
 }

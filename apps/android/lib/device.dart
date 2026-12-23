@@ -47,6 +47,26 @@ class Device {
   /// With [keep] the job can be continued later.
   Future<void> stopJob(String name, {bool keep = false}) => _call('stopJob', {'id': name, 'keep': keep});
 
+  // Windows PCs in the same network
+
+  /// The text of a QR code, or null when the user went back.
+  Future<String?> scan() => _call('scan');
+
+  /// The paired PCs: `id`, `name`, `host`, `port`.
+  Future<List<Json>> pcs() async => [for (final m in await _call<List>('pcs')) (m as Map).cast()];
+  Future<List<Json>> searchPcs() async => [for (final m in await _call<List>('pcSearch')) (m as Map).cast()];
+
+  /// Finds out which PC answers. Nothing is paired before [pairFinish].
+  Future<Json> pairBegin({String? link, String? host, int? port}) =>
+      _map('pcPairBegin', {'link': link, 'host': host, 'port': port});
+  Future<void> pairFinish(String? code) => _call('pcPairFinish', {'code': code});
+
+  /// What the PC can do and its free space.
+  Future<Json> aboutPc(String id) async => jsonDecode(await _call<String>('pcAbout', {'id': id})) as Json;
+
+  /// True when the PC knows it too; false when it could not be reached.
+  Future<bool> removePc(String id) => _call('pcRemove', {'id': id});
+
   /// Deletes the working files of a job that has ended.
   Future<void> forgetJob(String name) => _call('forgetJob', {'id': name});
 }

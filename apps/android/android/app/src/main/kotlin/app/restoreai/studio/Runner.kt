@@ -15,6 +15,7 @@ import app.restoreai.engine.Condition
 import app.restoreai.engine.JobError
 import app.restoreai.engine.OnnxModel
 import app.restoreai.engine.Png
+import app.restoreai.engine.RemoteJob
 import app.restoreai.engine.Repair
 import app.restoreai.engine.Rgb
 import app.restoreai.engine.Rules
@@ -77,13 +78,18 @@ class Runner(private val context: Context, private val job: Job, private val sho
                 "photo_upscale", "photo_repair", "photo_colorize" -> photo()
                 "audio_restore", "audio_preview" -> sound()
                 "model_download" -> Download(context, job, this).run()
+                "pc_job" -> onPc()
                 else -> throw JobError("INVALID_INPUT", "This kind of work is not possible on Android.")
             }
             job.progress = 1.0
+            job.note = null
             job.stats = mapOf("seconds" to (System.nanoTime() - began) / 1e9, "peak_ram_mb" to peakRam()) + job.stats.orEmpty()
             end("done")
         } catch (e: Stopped) {
             end(if (e.why == Stopped.Why.PAUSED) "interrupted" else "cancelled")
+        } catch (_: RemoteJob.Unreachable) {
+            job.note = "The PC cannot be reached. Open RestoreAI Studio there, use the same Wi-Fi, and continue."
+            end("interrupted")
         } catch (e: JobError) {
             fail(e.code, e.message)
         } catch (e: AppError) {
@@ -172,7 +178,9 @@ class Runner(private val context: Context, private val job: Job, private val sho
         val now = System.nanoTime()
         if (now - asked < 5e9) return
         asked = now
-        when (Rules.advice(condition())) {
+        val advice = Rules.advice(condition())
+        // Work on a PC needs little of the phone, so only the storage matters there.
+        when (if (job.onPc && advice != Advice.PAUSE_STORAGE) Advice.GO_ON else advice) {
             Advice.GO_ON -> return
             Advice.PAUSE_BATTERY -> {
                 job.note = "Paused because the battery is low. Connect the charger and continue."
@@ -229,8 +237,11 @@ class Runner(private val context: Context, private val job: Job, private val sho
 
     /** A new name in the results folder. Existing files are never replaced. */
     private fun keep(part: File, tag: String, ending: String): String {
+        return keepAs(part, "${File(job.spec.getString("source")).nameWithoutExtension.take(80)}_$tag", ending)
+    }
+
+    private fun keepAs(part: File, stem: String, ending: String): String {
         val folder = File(job.spec.getString("results")).apply { mkdirs() }
-        val stem = "${File(job.spec.getString("source")).nameWithoutExtension.take(80)}_$tag"
         var n = 1
         var file = File(folder, "$stem$ending")
         while (!file.createNewFile()) file = File(folder, "$stem (${++n})$ending")
@@ -239,6 +250,90 @@ class Runner(private val context: Context, private val job: Job, private val sho
             throw IOException("rename")
         }
         return file.path
+    }
+
+    // Work on a paired PC
+
+    private fun remote(): RemoteJob {
+        val source = File(job.spec.getString("source"))
+        val id = job.spec.getString("pc")
+        val request = JSONObject().put("kind", job.spec.getString("kind")).put("type", job.spec.getString("work")).put("params", job.spec.getJSONObject("params"))
+        return RemoteJob(
+            Pcs.get(context, id).link, job.id, source, source.name, request, job.folder, this,
+            tell = {
+                job.note = it
+                job.eta = null
+                step(0.0, 1.0)
+                Jobs.changed(job, true)
+                show(job)
+            },
+            find = { Pcs.find(context, id) },
+            space = ::needSpace,
+        )
+    }
+
+    private fun onPc() {
+        if (!File(job.spec.getString("source")).isFile) throw JobError("FILE_MISSING", "The file is not on this device any more.")
+        val remote = remote()
+        try {
+            val r = remote.run()
+            val ending = File(r.name).extension.let { if (it.isEmpty()) "" else ".$it" }
+            job.output = keepAs(r.file, File(r.name).nameWithoutExtension.take(90), ending)
+            job.stats = mapOf("seconds" to r.seconds) + if (job.spec.getString("kind") == "audio") drawing() else emptyMap()
+            quietly(remote::saved)
+        } catch (e: Stopped) {
+            val sending = job.note == "Checking the file" || job.note == "Sending to the PC"
+            job.note = if (e.why == Stopped.Why.CANCELLED) {
+                quietly(remote::cancel)
+                null
+            } else if (remote.pauseThere()) {
+                "Paused on the PC"
+            } else {
+                "What the PC has begun goes on there. Continue to fetch the result.".takeUnless { sending }
+            }
+            throw e
+        } catch (e: JobError) {
+            if (e.code != "NOT_PAIRED") quietly(remote::cancel) // nothing of a failed job stays on the PC
+            job.note = null
+            throw e
+        }
+    }
+
+    /** The shapes of the sound before and after, as for work on the phone. Without them the result is still good. */
+    private fun drawing(): Map<String, Any?> = try {
+        fun peaks(file: File): Pair<List<Double>, Double> {
+            val input = Media.soundOf(file)
+            needSpace((input.seconds * app.restoreai.engine.RATE * input.channels * 2).toLong())
+            val pcm = File(job.folder, "peaks.pcm")
+            val samples = Media.decode(file, pcm, 0.0, null, this)
+            val peaks = Peaks(samples, input.channels)
+            Media.read(pcm, input.channels, peaks)
+            pcm.delete()
+            return peaks.list() to samples.toDouble() / app.restoreai.engine.RATE
+        }
+        job.note = "Drawing the sound"
+        val after = peaks(File(job.output!!))
+        mapOf("peaks" to peaks(File(job.spec.getString("source"))).first, "peaks_after" to after.first, "length" to after.second)
+    } catch (_: JobError) {
+        emptyMap()
+    } catch (_: IOException) {
+        emptyMap()
+    }
+
+    /** Tells the PC that a job which is not running here is not wanted any more. */
+    fun cancelOnPc() = quietly { remote().cancel() }
+
+    /** For messages that make no difference to the result. The PC shows such work in its list, where it can be deleted. */
+    private fun quietly(action: () -> Unit) {
+        repeat(3) {
+            try {
+                return action()
+            } catch (_: IOException) {
+                Thread.sleep(500)
+            } catch (_: JobError) {
+                return
+            }
+        }
     }
 
     // Photos

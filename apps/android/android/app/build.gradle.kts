@@ -45,6 +45,7 @@ kotlin {
 
 dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:$runtime")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") // reads the QR code of the PC, without Google services
 }
 
 flutter {

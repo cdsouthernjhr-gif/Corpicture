@@ -324,4 +324,4 @@ def add_video_routes(app, auth, db, queue, data, found, facts):
         params |= {"scenes": [spec({**scene, "excluded": False}, body)], "frame": body.frame, "fps_factor": 1}
         return queue.add(media, "video_preview", params)
 
-    return find_scenes
+    return find_scenes, restore_video

@@ -27,16 +27,17 @@ from ai_engine.image import edit, faces, repair, upscale
 from ai_engine.model_manager.store import ModelError, ModelStore
 from ai_engine.video import media as video
 
+from ..device_bridge.routes import Bridge, actions_from, add_bridge_routes
 from ..processing import hardware
 from ..processing.jobs import JobQueue
 from ..storage import portable
 from ..storage import settings as settings_mod
 from ..storage.db import open_database
 from ..storage.temp import GB
-from .audio_routes import SoundFacts, add_audio_routes, forget
-from .video_routes import add_video_routes
+from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
+from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
@@ -181,7 +182,8 @@ class Events:
                 q.put_nowait(event)
 
 
-def create_app(data, token, scan_on_start=True):
+def create_app(data, token, scan_on_start=True, bridge_at=None):
+    """bridge_at: host and port of the Device Bridge, for tests."""
     data = Path(data)
     handler = start_log(data)
     db, notice = open_database(data)
@@ -191,7 +193,14 @@ def create_app(data, token, scan_on_start=True):
     events = Events()
     hw = hardware.HardwareService(db, events.publish)
     models = ModelStore(db, data, events.publish)
-    queue = JobQueue(db, hw, models, data, events.publish)
+    bridge = None
+
+    def job_event(event):
+        events.publish(event)
+        if bridge:
+            bridge.transfers.on_event(event)
+
+    queue = JobQueue(db, hw, models, data, job_event)
 
     def check(given):
         return secrets.compare_digest(given.encode(), token.encode())
@@ -206,7 +215,9 @@ def create_app(data, token, scan_on_start=True):
         queue.start()
         if scan_on_start and not hw.latest()["report"]:
             hw.start_scan()
+        await asyncio.to_thread(bridge.start)
         yield
+        await asyncio.to_thread(bridge.stop)
         await asyncio.to_thread(queue.stop)
         db.close()
         log.removeHandler(handler)
@@ -271,7 +282,7 @@ def create_app(data, token, scan_on_start=True):
         """Size of everything the app keeps. Reads many folders, so only when the user asks."""
         store, out = queue.store(), Path(settings_mod.load(db).output_dir or data / "output")
         sizes = {"results": sum(folder_size(p) for p in out.glob("project-*")), "models": folder_size(data / "models"),
-                 "temporary": store.used(), "previews": folder_size(data / "video") + folder_size(data / "audio"),
+                 "temporary": store.used(), "received": folder_size(data / "received"), "previews": folder_size(data / "video") + folder_size(data / "audio"),
                  "backups": folder_size(data / "backups"), "logs": folder_size(data / "logs")}
         return {"folder": str(data), "logs": str(data / "logs"), "mb": {k: round(v / 1e6, 1) for k, v in sizes.items()}}
 
@@ -470,8 +481,8 @@ def create_app(data, token, scan_on_start=True):
         return faces.detect(load_image(media["path"]))
 
     facts = SoundFacts(data)
-    find_scenes = add_video_routes(app, auth, db, queue, data, found, facts)
-    add_audio_routes(app, auth, db, queue, facts, found)
+    find_scenes, restore_video = add_video_routes(app, auth, db, queue, data, found, facts)
+    restore_sound = add_audio_routes(app, auth, db, queue, facts, found)
 
     # jobs
     @app.get("/jobs", dependencies=auth)
@@ -513,6 +524,48 @@ def create_app(data, token, scan_on_start=True):
         if not queue.resume(jid):
             raise HTTPException(409, "This job cannot be resumed now.")
         return queue.get(jid)
+
+    def has_sound(mid):
+        return bool(json.loads(db.one("SELECT info FROM media_files WHERE id=?", mid)["info"] or "{}").get("audio"))
+
+    # Device Bridge: what a phone may start, with the same checks as the app on this PC
+    def check_remote(job_type, params):
+        """The settings with their defaults, and what the engine needs to name its models. Never a folder of this PC."""
+        def sound(values):
+            """A phone does not know the mains hum of a file, so it may leave that to the PC with -1."""
+            find = values.get("hum") == -1
+            return {**SoundParams(**{**values, "hum": 0 if find else values.get("hum", 0)}).model_dump(), **({"hum": -1} if find else {})}
+
+        if job_type == "audio_restore":
+            clean = {"sound": sound(params)}
+            return clean, clean
+        if job_type == "video_restore":
+            export = {k: v for k, v in dict(params.get("export") or {}).items() if k != "folder"}
+            chosen = sound(dict(params.get("sound") or {}))
+            clean = {**VideoIn(**{**params, "export": export, "sound": {}}).model_dump(), "sound": chosen}
+            return clean, {**clean, "scenes": [{"settings": clean["settings"]}]}
+        clean = PARAMS[job_type](**params).model_dump()
+        return clean, clean
+
+    def start_remote(job_type, mid, params):
+        if (params.get("sound") or {}).get("hum") == -1:
+            path = db.one("SELECT path FROM media_files WHERE id=?", mid)["path"]
+            wanted = job_type == "audio_restore" or params["export"]["audio"] == "restore"
+            hum = facts.get(facts.folder(mid) / "sound.json", path).get("hum") if wanted and has_sound(mid) else None
+            params = {**params, "sound": {**params["sound"], "hum": hum or 0}}
+        if job_type == "audio_restore":
+            return restore_sound(mid, SoundIn(**params))
+        if job_type == "video_restore":
+            return restore_video(mid, VideoIn(**params))
+        return add_job(JobIn(media_id=mid, type=job_type, params=params))
+
+    bridge = Bridge(db, queue, data, actions_from(
+        check=check_remote, start=start_remote, remove_media=remove_media,
+        create_project=lambda name: create_project(ProjectIn(name=name)),
+        add_media=lambda pid, path, sound: add_media(pid, MediaIn(path=path, sound_only=sound))), events.publish, VERSION,
+        **(bridge_at or {}))
+    app.state.bridge = bridge
+    add_bridge_routes(app, auth, bridge)
 
     @app.websocket("/events")
     async def event_stream(ws: WebSocket):

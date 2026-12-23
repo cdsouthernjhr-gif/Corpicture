@@ -5,6 +5,7 @@ import 'package:shared_core/shared_core.dart';
 import 'package:shared_ui/shared_ui.dart';
 
 import 'app_state.dart';
+import 'pcs.dart';
 import 'restore.dart';
 
 const _icons = {'photo': Icons.photo_outlined, 'video': Icons.movie_outlined, 'audio': Icons.graphic_eq_outlined};
@@ -63,7 +64,7 @@ class HomePage extends StatelessWidget {
             title: 'On this device',
             child: Text(
               'Enlarge, clean, repair and color photos, and clean the sound of recordings and videos, '
-              'without internet. Restoring the pictures of a video and faces needs the Windows app.',
+              'without internet. Restoring the pictures of a video and faces needs your Windows PC, see Devices.',
             ),
           ),
           if (state.projects.isNotEmpty) ...[
@@ -79,7 +80,7 @@ class HomePage extends StatelessWidget {
                 children: [
                   Fact('Free storage', fileSize(c['disk_free_bytes'] as num)),
                   Fact('Memory', fileSize(c['ram_bytes'] as num)),
-                  const Fact('Windows PC', 'Connecting is not built yet'),
+                  Fact('Windows PC', state.pcs.isEmpty ? 'Not paired' : state.pcs.map((pc) => pc['name']).join(', ')),
                 ],
               ),
             ),
@@ -262,10 +263,15 @@ class _MediaDetailsState extends State<MediaDetails> {
               )
             else if (photo)
               PhotoActions(state, media)
-            else if (media['kind'] == 'audio' || info['audio'] != null)
-              SoundPanel(state, media)
-            else
-              const Text('This video has no sound. Restoring its pictures needs the Windows app.'),
+            else ...[
+              if (media['kind'] == 'video') WherePicker(state, types: const ['video_restore']),
+              if (media['kind'] == 'video' && state.pc != null)
+                VideoPanel(state, media)
+              else if (info['audio'] != null)
+                SoundPanel(state, media)
+              else
+                const Text('This video has no sound. Restoring its pictures needs a Windows PC, see Devices.'),
+            ],
             const SizedBox(height: 12),
             for (final j in jobs)
               JobTile(
@@ -573,12 +579,7 @@ class DevicesPage extends StatelessWidget {
                     ],
                   ),
           ),
-          const Section(
-            title: 'Windows PC',
-            child: Text(
-              'Not built yet. A later version will let this device send work to your own PC over your own network.',
-            ),
-          ),
+          PcSection(state),
           const Section(title: 'Cloud', child: Text('Not available. Your files are never sent to the internet.')),
         ],
       ),
@@ -642,7 +643,8 @@ class _SettingsPageState extends State<SettingsPage> {
           title: 'Privacy',
           child: Text(
             'Your files stay on this device. The app has no account, and Android does not back up its files to the '
-            'cloud. The internet is used only to download an AI model when you ask for it.',
+            'cloud. The internet is used only to download an AI model when you ask for it. Files go to a Windows PC only '
+            'when you paired it and chose it for the work.',
           ),
         ),
         Section(
@@ -650,7 +652,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('RestoreAI Studio for Android 0.3.0'),
+              const Text('RestoreAI Studio for Android 0.4.0'),
               TextButton(
                 onPressed: () => showLicensePage(context: context),
                 child: const Text('Licenses'),

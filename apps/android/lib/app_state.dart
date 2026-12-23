@@ -9,7 +9,7 @@ import 'package:shared_ui/shared_ui.dart';
 import 'device.dart';
 import 'store.dart';
 
-const writtenBy = 'RestoreAI Studio for Android 0.3.0';
+const writtenBy = 'RestoreAI Studio for Android 0.4.0';
 
 const mediaTypes = {
   'photo': ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/heic', 'image/heif'],
@@ -36,6 +36,9 @@ const _modelFor = {
   'audio_restore': 'deepfilternet3',
 };
 
+/// The port of the Device Bridge, unless another program on the PC uses it.
+const bridgePort = 47653;
+
 /// Results larger than this are refused, because other apps cannot open them.
 const maxResultPixels = 200000000;
 
@@ -55,7 +58,11 @@ class AppState extends ChangeNotifier {
   List<Json> projects = [];
   Json? project, capabilities;
   Map<String, List<Json>> media = {'photo': [], 'video': [], 'audio': []};
-  List<Json> jobs = [], models = [];
+  List<Json> jobs = [], models = [], pcs = [];
+
+  /// What each paired PC said last, or its `error`.
+  final pcAbout = <String, Json>{};
+  String? pc; // the PC for new work; null: this phone
   StreamSubscription<Json>? _changes;
   final _ending = <int>{};
   bool ready = false, importing = false;
@@ -75,10 +82,14 @@ class AppState extends ChangeNotifier {
         for (final m in await loadModels()) {...m},
       ];
       await _reconnect();
+      pcs = await device.pcs();
       ready = true;
       _log('started');
       notifyListeners();
       await measure();
+      for (final pc in pcs) {
+        unawaited(askPc(pc['id'] as String));
+      }
     } catch (e) {
       error = '$e';
       notifyListeners();
@@ -136,6 +147,55 @@ class AppState extends ChangeNotifier {
     super.dispose();
   }
 
+  // Windows PCs
+
+  Future<void> askPc(String id) async {
+    pcAbout.remove(id);
+    notifyListeners();
+    Json about;
+    try {
+      about = await device.aboutPc(id);
+    } on AppException catch (e) {
+      about = {'error': e.message};
+    }
+    if (!pcs.any((pc) => pc['id'] == id)) return;
+    pcAbout[id] = about;
+    notifyListeners();
+  }
+
+  Future<void> pair({String? code}) async {
+    final before = {for (final pc in pcs) pc['id']};
+    await device.pairFinish(code);
+    pcs = await device.pcs();
+    _log('paired');
+    notifyListeners();
+    for (final pc in pcs) {
+      if (!before.contains(pc['id']) || pcAbout[pc['id']]?['error'] != null) unawaited(askPc(pc['id'] as String));
+    }
+  }
+
+  Future<String?> removePc(Json pc) async {
+    for (final j in jobs.where((j) => j['device_id'] == pc['id'] && !_over(j['status'])).toList()) {
+      await cancelJob(j);
+    }
+    final told = await device.removePc(pc['id'] as String);
+    pcs = await device.pcs();
+    pcAbout.remove(pc['id']);
+    if (this.pc == pc['id']) this.pc = null;
+    notifyListeners();
+    return told ? null : 'Removed here. The PC could not be reached, so remove this phone there too.';
+  }
+
+  /// Chooses where new work is done. The choice stays until the app is closed.
+  void usePc(String? id) {
+    pc = id;
+    notifyListeners();
+    if (id != null) unawaited(askPc(id));
+  }
+
+  /// Made on this phone or for it, so its file is here.
+  static bool isOurs(Json job) => job['location'] == ProcessingLocation.localAndroid.id || job['device_id'] != null;
+
   // Restoring
 
   static String _name(Json job) => 'job-${job['id']}-${'${job['created_at']}'.replaceAll(RegExp(r'\D'), '')}';
@@ -146,7 +206,7 @@ class AppState extends ChangeNotifier {
     _changes = device.changes.listen((r) => unawaited(_changed(r)));
     final known = {for (final r in await device.jobs()) r['id'] as String: r};
     for (final job in [...jobs]) {
-      if (job['location'] != ProcessingLocation.localAndroid.id || _over(job['status'])) continue;
+      if (!isOurs(job) || _over(job['status'])) continue;
       final report = known.remove(_name(job));
       if (report != null) {
         await _changed(report);
@@ -248,7 +308,7 @@ class AppState extends ChangeNotifier {
         await deleteJob(old);
       }
     }
-    final id = await store.addJob(media, type, params);
+    final id = await store.addJob(media, type, params, pc: type == 'audio_preview' ? null : pc);
     await _begin(id);
     return id;
   }
@@ -264,8 +324,26 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// The PC has the same functions under the same names. Only sound settings are arranged differently there.
+  static Json _forPc(Json job) {
+    final params = job['params'] as Json;
+    return job['type'] == 'audio_restore' ? params['sound'] as Json : params;
+  }
+
   Future<void> _send(Json job) {
     final type = job['type'] as String, params = job['params'] as Json;
+    if (job['device_id'] != null) {
+      final kind = type.split('_').first;
+      return device.startJob(_name(job), {
+        'type': 'pc_job',
+        'pc': job['device_id'],
+        'kind': kind,
+        'work': type,
+        'source': job['source_path'],
+        'results': p.join(files, 'Results'),
+        'params': _forPc(job),
+      });
+    }
     final sound = params['sound'] as Json?;
     final model = sound != null && sound['noise'] != 'speech' ? null : modelFor(sound == null ? type : 'audio_restore');
     final android = model?['android'] as Json?;
@@ -312,7 +390,7 @@ class AppState extends ChangeNotifier {
     await _load();
   }
 
-  static bool canPause(Json job) => job['type'] == 'photo_upscale';
+  static bool canPause(Json job) => job['type'] == 'photo_upscale' || job['device_id'] != null;
 
   /// Puts a result in the project like an imported file, so that it can be restored further.
   Future<Json> continueWith(Json job) async {

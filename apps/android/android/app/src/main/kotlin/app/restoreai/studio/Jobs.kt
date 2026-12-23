@@ -20,6 +20,9 @@ class Job(val id: String, val folder: File, val spec: JSONObject) {
     @Volatile var output: String? = null
     @Volatile var stats: Map<String, Any?>? = null
 
+    /** Work on the phone and work on a PC do not wait for each other. */
+    val onPc get() = type == "pc_job"
+
     /** What the user asked for while the job runs. */
     @Volatile var stop: String? = null
 
@@ -104,21 +107,23 @@ object Jobs {
     }
 
     @Synchronized
-    fun next(): Job? = jobs.values.firstOrNull { it.status == "queued" }?.also { it.status = "running" }
+    fun next(onPc: Boolean): Job? = jobs.values.firstOrNull { it.status == "queued" && it.onPc == onPc }?.also { it.status = "running" }
 
     @Synchronized
-    fun waiting() = jobs.values.any { it.status == "queued" }
+    fun waiting(onPc: Boolean) = jobs.values.any { it.status == "queued" && it.onPc == onPc }
 
-    /** [how]: cancelled or interrupted (a pause that can be continued). */
+    /** [how]: cancelled or interrupted (a pause that can be continued). Returns the job if it was not running. */
     @Synchronized
-    fun stop(id: String, how: String) {
-        val job = jobs[id] ?: return
+    fun stop(id: String, how: String): Job? {
+        val job = jobs[id] ?: return null
         job.stop = how
         if (job.status == "queued" || (job.status == "interrupted" && how == "cancelled")) {
             job.status = how
             job.save()
             changed(job, true)
+            return job
         }
+        return null
     }
 
     @Synchronized

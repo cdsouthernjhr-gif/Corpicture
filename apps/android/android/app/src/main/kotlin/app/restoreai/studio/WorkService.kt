@@ -14,7 +14,7 @@ import android.os.PowerManager
 
 /** Does the queued work, also while the app is not on the screen. Android shows a notification meanwhile. */
 class WorkService : Service() {
-    private var worker: Thread? = null
+    private val workers = arrayOfNulls<Thread>(2) // for work on the phone, and for work on a PC
     private var latest = 0
     private var shown = 0L
 
@@ -32,20 +32,23 @@ class WorkService : Service() {
         synchronized(this) {
             latest = startId
             startForeground(NOTE, notification(null), type)
-            if (worker == null) worker = Thread(::work, "restoreai-work").apply { priority = Thread.MIN_PRIORITY; start() }
+            for (i in workers.indices) if (workers[i] == null) {
+                workers[i] = Thread({ work(i) }, "restoreai-work-$i").apply { priority = Thread.MIN_PRIORITY; start() }
+            }
         }
         return START_NOT_STICKY // an interrupted job is continued by the user, never on its own
     }
 
-    private fun work() {
+    private fun work(lane: Int) {
         val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "restoreai:work")
         try {
             while (true) {
-                val job = Jobs.next()
+                val job = Jobs.next(lane == 1)
                 if (job == null) {
                     synchronized(this) {
-                        if (Jobs.waiting()) return@synchronized
-                        worker = null
+                        if (Jobs.waiting(lane == 1)) return@synchronized
+                        workers[lane] = null
+                        if (workers.any { it != null }) return // the other one still works
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf(latest) // a newer request keeps the service
                         return
@@ -73,7 +76,7 @@ class WorkService : Service() {
 
     private fun show(job: Job) {
         val now = System.nanoTime() / 1_000_000
-        if (now - shown < 1000) return
+        if (now - shown < 1000 || job.onPc && workers[0] != null) return
         shown = now
         getSystemService(NotificationManager::class.java).notify(NOTE, notification(job))
     }
@@ -83,7 +86,13 @@ class WorkService : Service() {
         // No file names here: notifications can be read on a locked screen.
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_work)
-            .setContentTitle(if (job?.type == "model_download") "Downloading an AI model" else "Restoring")
+            .setContentTitle(
+                when {
+                    job?.type == "model_download" -> "Downloading an AI model"
+                    job?.onPc == true -> "Restoring on the PC"
+                    else -> "Restoring"
+                },
+            )
             .setContentText(job?.note ?: job?.let { "${(it.progress * 100).toInt()}%" })
             .setProgress(100, ((job?.progress ?: 0.0) * 100).toInt(), job == null)
             .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))

@@ -10,6 +10,7 @@ import 'package:restoreai_android/app_state.dart';
 import 'package:restoreai_android/device.dart';
 import 'package:restoreai_android/main.dart';
 import 'package:restoreai_android/restore.dart';
+import 'package:restoreai_android/pages.dart';
 import 'package:restoreai_android/store.dart';
 import 'package:restoreai_database/restoreai_database.dart';
 import 'package:restoreai_models/restoreai_models.dart';
@@ -89,6 +90,52 @@ class FakeDevice implements Device {
   Future<void> forgetJob(String name) async {
     calls.add('forget');
     known.remove(name);
+  }
+
+  // Windows PCs
+  List<Json> paired = [];
+  AppException? pcProblem;
+  String? link = 'restoreai://pair?x';
+
+  @override
+  Future<String?> scan() async => link;
+  @override
+  Future<List<Json>> pcs() async => paired;
+  @override
+  Future<List<Json>> searchPcs() async => [
+    {'id': 'aa', 'name': 'STUDIO-PC', 'host': '192.168.1.20', 'port': 47653},
+  ];
+  @override
+  Future<Json> pairBegin({String? link, String? host, int? port}) async {
+    calls.add('begin ${link ?? '$host:$port'}');
+    return {'id': 'aa', 'name': 'STUDIO-PC'};
+  }
+
+  @override
+  Future<void> pairFinish(String? code) async {
+    calls.add('finish $code');
+    paired = [
+      {'id': 'aa', 'name': 'STUDIO-PC', 'host': '192.168.1.20', 'port': 47653},
+    ];
+  }
+
+  @override
+  Future<Json> aboutPc(String id) async => pcProblem != null
+      ? throw pcProblem!
+      : {
+          'name': 'STUDIO-PC',
+          'free_bytes': 5e10,
+          'functions': {
+            'photo_face': {
+              'ready': false,
+              'missing': ['GFPGAN 1.4'],
+            },
+          },
+        };
+  @override
+  Future<bool> removePc(String id) async {
+    paired = [];
+    return pcProblem == null;
   }
 
   void report(String name, String status, double progress, [Json more = const {}]) {
@@ -572,5 +619,89 @@ void main() {
       (call) async => throw PlatformException(code: 'DISK_FULL', message: 'There is not enough free space.'),
     );
     await expectLater(Device().importUri('x'), throwsA(isA<AppException>().having((e) => e.code, 'code', 'DISK_FULL')));
+  });
+
+  test('work goes to the paired PC and comes back', () async {
+    final s = newState();
+    await s.start();
+    await s.import('photo');
+    await s.pair(code: 'ABCD2345');
+    await settle();
+    expect(s.pcAbout['aa']!['free_bytes'], 5e10);
+    s.usePc('aa');
+    await s.restore(s.media['photo']!.single, 'photo_face', {'strength': 0.5}); // no model for this on the phone
+    final name = device.specs.keys.single, spec = device.specs.values.single;
+    expect((spec['type'], spec['work'], spec['kind'], spec['pc']), ('pc_job', 'photo_face', 'photo', 'aa'));
+    expect(spec['params'], {'strength': 0.5});
+    device.report(name, 'running', 0.5, {'note': 'Sending to the PC'});
+    await settle();
+    expect((s.jobs.single['note'], AppState.canPause(s.jobs.single)), ('Sending to the PC', true));
+    device.report(name, 'interrupted', 0.5);
+    await settle();
+    await s.resumeJob(s.jobs.single);
+    expect(device.specs.keys, [name]); // the same name, so the PC goes on with the same work
+    device.report(name, 'done', 1, {
+      'output_path': result('grandma_faces.png').path,
+      'stats': {'seconds': 9.0},
+    });
+    await settle();
+    expect((s.jobs.single['status'], s.jobs.single['location']), ('done', 'LOCAL_WINDOWS'));
+
+    // Sound settings have another form on the PC, and a preview is always made here.
+    await s.import('audio');
+    await s.restore(s.media['audio']!.single, 'audio_restore', {'sound': defaultSound});
+    expect((device.specs.values.last['params'] as Json)['noise'], 'speech');
+    device.pcProblem = AppException('The PC does not answer.', code: 'PC_UNREACHABLE');
+    expect(await s.removePc(s.pcs.single), contains('remove this phone there too'));
+    expect(s.pc, null);
+    expect(s.pcs, isEmpty);
+    expect(device.calls, contains('cancel')); // its unfinished work
+    await s.store.close();
+  });
+
+  testWidgets('a PC is paired by QR code or by typing, and chosen for a photo', (tester) async {
+    tester.view.physicalSize = const Size(400, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = newState();
+    await tester.runAsync(() async {
+      await s.start();
+      await s.import('photo');
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(listenable: s, builder: (_, _) => DevicesPage(s)),
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Scan the QR code'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Scan the QR code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pair with "STUDIO-PC"?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(device.calls, isNot(contains('finish null'))); // nothing is paired without the user's yes
+
+    await tester.tap(find.text('Use a code instead'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('192.168.1.20'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'abcd 2345');
+    await tester.tap(find.text('Pair'));
+    await tester.pumpAndSettle();
+    expect(device.calls, containsAllInOrder(['begin 192.168.1.20:47653', 'finish abcd 2345']));
+    expect(find.textContaining('Connected, '), findsOneWidget);
+
+    await tester.pumpWidget(MaterialApp(home: MediaDetails(s, s.media['photo']!.single)));
+    await tester.pump();
+    expect(find.text('Restore faces'), findsNothing);
+    s.usePc('aa');
+    await tester.calm();
+    expect(find.text('Restore faces'), findsOneWidget);
+    expect(find.textContaining('The PC still needs: GFPGAN 1.4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(s.store.close);
   });
 }

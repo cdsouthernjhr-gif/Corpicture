@@ -120,6 +120,7 @@ class JobTile extends StatelessWidget {
     final muted = TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant);
     final details = [
       jobTitle(job),
+      if (job['device_id'] != null) 'from a phone',
       if (job['provider'] != null) job['provider'] == 'CPUExecutionProvider' ? 'CPU' : 'Intel GPU (DirectML)',
       if (job['location'] != null && job['location'] != ProcessingLocation.localWindows.id)
         ProcessingLocation.byId(job['location'] as String)?.label ?? '${job['location']}',

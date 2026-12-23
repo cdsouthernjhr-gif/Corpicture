@@ -168,6 +168,8 @@ def add_audio_routes(app, auth, db, queue, facts, found):
                    media["project_id"], body.sound.model_dump_json())
         return queue.add(media, "audio_restore", {**params, "export": {"folder": body.folder}})
 
+    return restore_sound
+
 
 def forget(data, mid):
     """Deletes what the app made for its own use."""

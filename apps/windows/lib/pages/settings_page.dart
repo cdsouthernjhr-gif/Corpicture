@@ -110,7 +110,10 @@ class _SettingsPageState extends State<SettingsPage> {
         Section(title: 'Used space', child: _StorageUse(s)),
         const Section(
           title: 'Privacy',
-          child: Text('Everything runs on this PC. The app does not send your photos anywhere.'),
+          child: Text(
+            'Everything runs on this PC. The app does not send your photos anywhere. '
+            'With the Device Bridge, only phones you paired get back the results of files they sent.',
+          ),
         ),
       ],
     ),
@@ -184,6 +187,7 @@ class _StorageUseState extends State<_StorageUse> {
             ('models', 'AI models'),
             ('temporary', 'Temporary files'),
             ('previews', 'Video previews'),
+            ('received', 'Files from phones'),
             ('backups', 'Backups of the project list'),
             ('logs', 'Logs'),
           ])

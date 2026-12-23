@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:restoreai_studio/app_state.dart';
 import 'package:restoreai_studio/backend.dart';
+import 'package:restoreai_studio/pages/bridge_page.dart';
 import 'package:restoreai_studio/pages/editor_page.dart';
 import 'package:restoreai_studio/main.dart';
 
@@ -68,6 +69,44 @@ class FakeApi implements Api {
     'output_dir': '',
   };
 
+  Json bridge = {
+    'enabled': false,
+    'running': false,
+    'keep_files': false,
+    'name': 'STUDIO-PC',
+    'port': null,
+    'error': null,
+    'pairing': null, //
+    'addresses': ['192.168.1.20'],
+    'devices': <Json>[
+      {'id': 'aa', 'name': 'Telefon Ibu', 'paired_at': '2026-12-01T10:00:00+00:00', 'last_seen_at': null},
+    ],
+    'jobs': <Json>[
+      {
+        'id': 4, 'device_name': 'Telefon Ibu', 'name': 'wedding.mp4', 'type': 'video_restore', 'size_bytes': 2000000, //
+        'received_bytes': 500000, 'status': 'uploading', 'progress': null, 'error': null, 'finished_at': null,
+      },
+    ],
+  };
+
+  Json _bridge(String method, String path, Json? body) {
+    if (path == '/bridge' && body != null) {
+      bridge = {...bridge, ...body, 'running': body['enabled'] ?? bridge['running'], 'port': 47653};
+    } else if (path == '/bridge/pairing') {
+      final on = method == 'POST';
+      final code = {
+        'code': 'ABCD2345',
+        'seconds_left': 300,
+        'link': 'x',
+        'qr': ['101', '010', '111'],
+      };
+      bridge = {...bridge, 'pairing': on ? code : null};
+    } else if (method == 'DELETE') {
+      bridge = {...bridge, 'devices': <Json>[]};
+    }
+    return bridge;
+  }
+
   @override
   Future<dynamic> send(String method, String path, [Object? body]) async {
     calls.add('$method $path');
@@ -76,6 +115,7 @@ class FakeApi implements Api {
     if (path == '/jobs/2/cancel') throw ApiException('This job has already ended.');
     return switch (path) {
       '/jobs' => <Json>[job(1, 'interrupted')],
+      _ when path.startsWith('/bridge') => _bridge(method, path, body as Json?),
       '/projects' when method == 'POST' => <String, dynamic>{'id': 1},
       '/projects' => <Json>[
         {'id': 1, 'name': 'Family', 'media_count': 1, 'job_count': 0},
@@ -196,6 +236,7 @@ void main() {
       ('Video Restoration', ['Video Restoration', 'Scene Editor', 'Frame Editor']),
       ('Projects', ['Projects']),
       ('AI Models', ['AI Models']),
+      ('Device Bridge', ['Device Bridge']),
       ('Jobs', ['Jobs']),
       ('Hardware', ['Hardware']),
       ('Settings', ['Settings']),
@@ -216,7 +257,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     }
-    for (final entry in ['Device Bridge', 'Cloud']) {
+    for (final entry in ['Cloud']) {
       await tester.tap(find.widgetWithText(ListTile, entry), warnIfMissed: false);
       expect(state.page, Place.dashboard);
     }
@@ -589,5 +630,38 @@ void main() {
     expect(FakeSound.all.last.path, '31.wav');
     expect(before.closed && after.closed, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Device Bridge is switched on, shows a code, and removes a phone', (tester) async {
+    final (api, state) = await open(tester);
+    state.go(Place.bridge);
+    await tester.pump();
+    await tester.pump();
+    final pair = find.ancestor(of: find.text('Pair a phone'), matching: find.bySubtype<FilledButton>());
+    expect(tester.widget<FilledButton>(pair).onPressed, isNull);
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+    expect(api.lastBody, {'enabled': true});
+    expect(find.textContaining('192.168.1.20'), findsOneWidget);
+    expect(find.textContaining('Receiving 25%'), findsOneWidget);
+    await tester.ensureVisible(pair);
+    await tester.tap(pair);
+    await tester.pump();
+    expect(find.text('ABCD 2345'), findsOneWidget);
+    expect(find.byType(QrCode), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.ensureVisible(find.text('Remove'));
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+    expect(api.calls, contains('DELETE /bridge/devices/aa'));
+    expect(find.text('No phone is paired yet.'), findsNothing); // the code is still shown
+    expect(tester.takeException(), isNull);
+    api.stream.add({'type': 'bridge'});
+    await tester.pump(const Duration(seconds: 1));
+    expect(api.calls.last, 'GET /bridge');
+    state.go(Place.dashboard);
+    await tester.pump();
   });
 }
