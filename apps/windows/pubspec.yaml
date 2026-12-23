@@ -93,3 +93,7 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# The newer Android part needs Java to build the Windows app, which does not use it.
+dependency_overrides:
+  path_provider_android: ">=2.2.0 <2.3.0"
