@@ -64,6 +64,13 @@ class Device {
   /// What the PC can do and its free space.
   Future<Json> aboutPc(String id) async => jsonDecode(await _call<String>('pcAbout', {'id': id})) as Json;
 
+  /// What this work would mean for the PC now, see `/v1/plan`.
+  Future<Json> planPc(String id, Json work) async =>
+      jsonDecode(await _call<String>('pcPlan', {'id': id, 'work': jsonEncode(work)})) as Json;
+
+  /// Seconds this phone needs for a million pixels, measured with the bundled photo model.
+  Future<double> speedTest(String asset) => _call('speedTest', {'asset': asset});
+
   /// True when the PC knows it too; false when it could not be reached.
   Future<bool> removePc(String id) => _call('pcRemove', {'id': id});
 

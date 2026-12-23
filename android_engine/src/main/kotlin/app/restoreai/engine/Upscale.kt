@@ -16,6 +16,17 @@ object Upscale {
         return ((width + core - 1) / core) * ((height + core - 1) / core)
     }
 
+    /** Seconds for a million pixels of a source photo on this device, measured with one tile. */
+    fun speed(model: Model): Double {
+        val t = TILE.toLong()
+        val input = mapOf("input" to Tensor(FloatArray(3 * TILE * TILE) { (it % 251) / 251f }, 1, 3, t, t))
+        model.run(input) // the first run is slower
+        val began = System.nanoTime()
+        model.run(input)
+        val core = TILE - 2 * PAD
+        return (System.nanoTime() - began) / 1e9 / (core * core) * 1e6
+    }
+
     /** Writes the result to [raw]. [key] names the source: other work in the folder is not continued. */
     fun run(model: Model, source: Rgb, raw: File, state: File, key: String, scale: Int, work: Work, tile: Int = TILE): Rgb {
         if (scale !in listOf(1, 2, 4)) throw JobError("INVALID_INPUT", "This size is not supported on Android.")

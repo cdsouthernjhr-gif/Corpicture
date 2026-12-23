@@ -74,11 +74,17 @@ Buka rakaman atau video. Pilih *Speech* untuk percakapan atau *Music* untuk muzi
 
 1. Pada PC: **Device Bridge** → hidupkan → **Pair a phone**. Telefon dan PC mesti dalam Wi-Fi yang sama.
 2. Pada telefon: **Devices** → **Scan the QR code**, semak nama PC dan tekan **Pair**. Tanpa kamera: **Use a code instead**, pilih PC dan taip kod.
-3. Buka foto, rakaman atau video dan pilih PC di bawah **Where the work is done**. Kemudian mulakan seperti biasa.
+3. Buka foto, rakaman atau video dan mulakan seperti biasa. Aplikasi mencadangkan telefon atau PC; tekan **Use recommended** atau pilih tempat lain.
+
+Untuk sentiasa menggunakan satu tempat tanpa ditanya, pilih **Always …** di bawah **Where the work is done**.
 
 Dengan PC, dua fungsi lagi muncul: **Restore faces** untuk foto, dan pemulihan gambar untuk video. PC perlu mempunyai model AI yang berkaitan. Tonton video yang siap selepas **Save in Downloads**.
 
 Jika Wi-Fi terputus, kerja menyambung sendiri. Jika PC tidak dapat dihubungi selama 10 minit, kerja dijeda; tekan **Continue** kemudian. Pada masa itu PC tetap meneruskan apa yang sudah diterimanya. Foto HEIC tidak boleh dibaca oleh PC; guna JPG atau PNG.
+
+## Cadangan sebelum kerja bermula
+
+Aplikasi menunjukkan tempat yang dicadangkan, sebabnya, anggaran masa, storan dan memori, serta apa yang berlaku jika anda memilih tempat lain. Tiada apa-apa bermula sebelum anda memilih. Anggaran bertambah baik selepas beberapa kerja; "Not known before the first time" bermaksud kerja jenis itu belum pernah diukur pada peranti tersebut.
 
 ## Semasa kerja berjalan
 

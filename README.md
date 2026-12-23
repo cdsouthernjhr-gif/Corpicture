@@ -16,6 +16,7 @@ Aplikasi Windows dan Android untuk memulihkan foto, video dan rakaman suara lama
 | Intel GPU | Dipilih automatik; belum diuji pada perkakasan sebenar | – |
 | Audio: bunyi latar, dengung, desis, klik, kelantangan | Berfungsi | Berfungsi, kecuali klik |
 | Hantar kerja dari telefon ke PC (Device Bridge) | Berfungsi; belum diuji pada Wi-Fi rumah sebenar | Berfungsi; belum diuji pada telefon sebenar |
+| Cadangan tempat pemprosesan (Smart Router) | – (PC memproses kerjanya sendiri) | Berfungsi |
 | Cloud pilihan | Phase 9 | Phase 9 |
 
 Warna dan butiran yang ditambah AI ialah anggaran, bukan rekod sebenar.

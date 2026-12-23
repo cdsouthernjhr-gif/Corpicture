@@ -10,13 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import psutil
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from ai_engine.core.clock import now
 from ai_engine.core.errors import JobError
-from ai_engine.inference.tasks import models_for
+from ai_engine.inference.tasks import TASKS, models_for
 
+from ..processing import forecast
 from ..storage.temp import GB
 
 log = logging.getLogger("restoreai.bridge")
@@ -39,6 +41,19 @@ class UploadIn(BaseModel):
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
     type: str = Field(max_length=40)
     params: dict = {}
+
+
+class PlanIn(BaseModel):
+    """Work the phone thinks about. Only facts of the file are sent, not the file or its name."""
+    ending: str = Field(pattern=r"^\.[A-Za-z0-9]{1,8}$")
+    kind: str = Field(pattern="^(photo|audio|video)$")
+    size: int = Field(gt=0)
+    type: str = Field(max_length=40)
+    params: dict = {}
+    width: int | None = Field(None, gt=0, le=100_000)
+    height: int | None = Field(None, gt=0, le=100_000)
+    seconds: float | None = Field(None, ge=0, le=1e7)
+    frames: int | None = Field(None, ge=0, le=10**9)
 
 
 def safe_name(name):
@@ -111,6 +126,44 @@ class Transfers:
 
     # --- requests of a phone; each one only reaches the work of that phone ---
 
+    def _allowed(self, body, ending):
+        """Refuses work this PC cannot do. Returns the settings with their defaults, and as the engine needs them."""
+        if TYPES.get(body.type) != body.kind:
+            raise JobError("The PC cannot do this work for a phone.", "NOT_SUPPORTED")
+        limit, endings = KINDS[body.kind]
+        if ending.lower() not in endings:
+            raise JobError(f"The PC cannot read this kind of file ({ending or 'no ending'}).", "UNSUPPORTED_FILE")
+        if body.size > limit:
+            raise JobError(f"This file is larger than the limit of {limit // GB} GB.", "FILE_TOO_LARGE")
+        params, engine_params = self.actions.check(body.type, body.params)
+        missing = self._missing(body.type, engine_params)
+        if missing:
+            raise JobError(f"The PC needs the {missing[0]} model for this. Download it on the PC first.", "MODEL_MISSING")
+        waiting = self.db.one("SELECT COALESCE(SUM(size_bytes-received_bytes),0) AS b, COUNT(*) AS n FROM bridge_jobs WHERE status='uploading'")
+        if waiting["n"] >= 50:
+            raise JobError("The PC has too many unfinished uploads. Cancel some first.", "BUSY")
+        if self.free() < body.size * 2 + waiting["b"] + SPARE:  # the file, a result of about the same size, and some air
+            raise JobError("The PC does not have enough free disk space for this file.", "INSUFFICIENT_STORAGE")
+        return params, engine_params
+
+    def plan(self, body):
+        """What this work would mean for the PC right now. Nothing is started."""
+        out = {"problem": None, "code": None, "seconds": None, "basis": None, "ram_bytes": None, "disk_free_bytes": self.free(),
+               "ram_free_bytes": psutil.virtual_memory().available, "cpu_percent": psutil.cpu_percent(0.3),
+               "waiting": self.db.one("SELECT COUNT(*) AS n FROM restoration_jobs WHERE status IN ('queued','running')")["n"]}
+        try:
+            _, params = self._allowed(body, body.ending)
+            facts = body.model_dump(include={"width", "height", "seconds", "frames"})
+            if body.kind == "audio" or body.width and body.height:
+                task = TASKS[body.type]
+                need = task.ram(body.width, body.height, *([params] if task.timed else []))
+                out["ram_bytes"] = need
+                self.queue.check_memory(need)
+            out["seconds"], out["basis"] = forecast.seconds(self.db, self.queue.hardware, body.type, facts, params)
+        except JobError as e:
+            out |= {"problem": str(e), "code": e.code}
+        return out
+
     def create(self, device, body):
         """Starts an upload, or tells how far an earlier one came. The work is checked before any byte is sent."""
         row = self.db.one("SELECT * FROM bridge_jobs WHERE device_id=? AND job_key=?", device["id"], body.key)
@@ -123,22 +176,7 @@ class Transfers:
                 self.queue.resume(row["job_id"])
             return self.state(device, body.key)
         name = safe_name(body.name)
-        if TYPES.get(body.type) != body.kind:
-            raise JobError("The PC cannot do this work for a phone.", "NOT_SUPPORTED")
-        limit, endings = KINDS[body.kind]
-        if Path(name).suffix.lower() not in endings:
-            raise JobError(f"The PC cannot read this kind of file ({Path(name).suffix or 'no ending'}).", "UNSUPPORTED_FILE")
-        if body.size > limit:
-            raise JobError(f"This file is larger than the limit of {limit // GB} GB.", "FILE_TOO_LARGE")
-        params, engine_params = self.actions.check(body.type, body.params)
-        missing = self._missing(body.type, engine_params)
-        if missing:
-            raise JobError(f"The PC needs the {missing[0]} model for this. Download it on the PC first.", "MODEL_MISSING")
-        waiting = self.db.one("SELECT COALESCE(SUM(size_bytes-received_bytes),0) AS b, COUNT(*) AS n FROM bridge_jobs WHERE status='uploading'")
-        if waiting["n"] >= 50:
-            raise JobError("The PC has too many unfinished uploads. Cancel some first.", "BUSY")
-        if self.free() < body.size * 2 + waiting["b"] + SPARE:  # the file, a result of about the same size, and some air
-            raise JobError("The PC does not have enough free disk space for this file.", "INSUFFICIENT_STORAGE")
+        params, _ = self._allowed(body, Path(name).suffix)
         self.db.execute("INSERT INTO bridge_jobs (device_id, device_name, job_key, name, kind, type, params, size_bytes, sha256, status, "
                         "created_at, changed_at) VALUES (?,?,?,?,?,?,?,?,?,'uploading',?,?)", device["id"], device["name"], body.key, name,
                         body.kind, body.type, json.dumps(params), body.size, body.sha256, now(), now())

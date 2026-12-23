@@ -90,9 +90,32 @@ Jika PC tidak menjawab, telefon mencari alamat barunya dan mencuba selama 10 min
 
 Telefon tidak boleh menyebut laluan atau folder PC, dan hanya nampak kerjanya sendiri. Nama fail dibersihkan. Muat naik yang tidak disambung selama seminggu dipadam.
 
-### Router (Phase 8, reka bentuk)
+### Smart Processing Router
 
-Cadangan dibuat daripada fakta: RAM kosong, bateri, suhu, ruang, model yang dipasang dan kelajuan yang pernah diukur. Skrin menunjukkan sebabnya, dan pengguna boleh menukar pilihan. **Cloud tidak pernah dipilih secara automatik.**
+`packages/shared_core/lib/src/router.dart` membandingkan tempat berdasarkan fakta yang diberi kepadanya. Ia tidak mengukur, menghantar atau memulakan apa-apa, jadi setiap keputusan boleh diuji tanpa peranti.
+
+1. **Telefon** dinilai daripada RAM kosong, storan, bateri, suhu, mod jimat kuasa, jenis pemproses, versi Android, model yang sudah ada, saiz fail dan kerja yang sedang menunggu.
+2. **Setiap PC** menilai dirinya sendiri melalui `POST /v1/plan`: format, saiz, model, RAM, ruang, giliran dan beban pemproses. Telefon hanya menghantar fakta fail, bukan fail atau namanya. Peraturannya sama seperti semasa kerja sebenar diterima.
+3. Tempat yang tidak boleh melakukan kerja itu ditolak dengan sebabnya. Yang lain bermula dengan 100 mata dan hilang mata bagi setiap kekangan.
+4. Jika masa kedua-duanya diketahui, yang lebih perlahan hilang sehingga 45 mata. Beza kurang daripada 30 saat atau 20% diabaikan. Jika mata sama, telefon menang kerana tiada fail perlu dihantar.
+
+| Kekangan pada telefon | Mata |
+|---|---|
+| Bateri bawah 15% tanpa pengecas | 50 |
+| Terlalu panas; atau lebih 5 jam pada Android 15 ke atas (had 6 jam sehari) | 40 |
+| RAM keseluruhan kecil untuk model itu | 30 |
+| Kerja panjang (lebih 20 minit; atau, tanpa ukuran, foto melebihi 4 juta piksel untuk pembesaran, 12 juta untuk yang lain, rakaman lebih 30 minit) | 20 |
+| Kerja panjang dengan bateri bawah 40% | 20 lagi |
+| Model perlu dimuat turun | 15 |
+| Suam, jimat kuasa, 32-bit, atau setiap kerja yang menunggu (paling banyak 30) | 10 |
+
+Pada PC: penghantaran 5 (15 jika fail melebihi 500 MB), setiap kerja yang menunggu 10 (paling banyak 30), pemproses melebihi 85% 10. Mata ini ialah pertimbangan reka bentuk, bukan ukuran; ukuran masa sebenar mengubah keputusan sebaik ada.
+
+**Masa** ialah median lima kerja terakhir yang serupa pada peranti itu, diskala mengikut saiz. Hanya jenis kerja dan kelajuannya disimpan. Pembesaran foto pertama menggunakan ujian laju: satu tile dengan model sebenar. Kerja lain yang belum pernah dibuat tiada anggaran.
+
+**Persetujuan:** dengan tetapan *Automatic*, tiada kerja bermula sebelum anda memilih. Jika PC hilang di tengah kerja, kerja itu dijeda, bukan dipindahkan secara senyap. **Cloud tidak pernah dicadangkan**, dan kini tidak tersedia.
+
+PC tidak boleh menghantar kerja kepada telefon, jadi aplikasi Windows tidak mempunyai skrin cadangan sehingga ada pilihan Cloud.
 
 ### Cloud Adapter (Phase 9, reka bentuk)
 

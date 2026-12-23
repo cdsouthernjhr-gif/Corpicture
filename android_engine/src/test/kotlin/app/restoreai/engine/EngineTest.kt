@@ -264,6 +264,7 @@ class EngineTest {
     fun `the bundled photo model enlarges a photo`() {
         picture(200, 150) { x, y, c -> (128 + 90 * sin(x / 9.0) * sin(y / 7.0 + c)).toInt() }.use { p ->
             OnnxModel.open(File(bundled, "realesr-general-x4v3.onnx").readBytes(), 2, false).use { m ->
+                assertTrue(Upscale.speed(m) in 0.1..5000.0)
                 Upscale.run(m, p, File(folder, "raw"), File(folder, "state"), "k", 2, Quiet()).use {
                     var sum = 0.0
                     for (y in 0 until 300 step 3) for (x in 0 until 400 step 3) sum += abs(it.at(x, y, 1) - p.at(x / 2, y / 2, 1))

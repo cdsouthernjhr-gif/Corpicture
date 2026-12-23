@@ -6,8 +6,10 @@ cd "$(dirname "$0")/../apps/android"
 seen=$(mktemp)
 (while sleep 3; do adb shell dumpsys activity services app.restoreai.studio 2>/dev/null | grep -m1 'isForeground=true' >>"$seen" || true; done) &
 watcher=$!
+trap 'kill "$watcher" 2>/dev/null || true' EXIT # otherwise a failed test would never end
 flutter test integration_test/app_test.dart -d emulator-5554 --dart-define="BRIDGE=${RESTOREAI_BRIDGE:-}"
 kill "$watcher"
+trap - EXIT
 [ -s "$seen" ] || { echo "The work did not run in a foreground service."; exit 1; }
 echo "Foreground service: $(head -1 "$seen")"
 adb uninstall app.restoreai.studio >/dev/null 2>&1 || true

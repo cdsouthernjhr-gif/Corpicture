@@ -173,53 +173,172 @@ class _FindDialogState extends State<_FindDialog> {
   );
 }
 
-/// This phone or a paired PC. Nothing is shown while no PC is paired.
+/// Automatic, this phone, or one paired PC. The choice is kept.
 class WherePicker extends StatelessWidget {
-  const WherePicker(this.state, {super.key, required this.types});
+  const WherePicker(this.state, {super.key});
   final AppState state;
-  final List<String> types; // the work this page can start, to tell which models the PC lacks
 
   @override
   Widget build(BuildContext context) {
-    if (state.pcs.isEmpty) return const SizedBox();
-    final about = state.pc == null ? null : state.pcAbout[state.pc], functions = about?['functions'] as Json?;
-    final missing = {
-      for (final t in types) ...((functions?[t] as Json?)?['missing'] as List? ?? const []).cast<String>(),
-    };
+    final where = state.where, about = state.pcAbout[where], error = about?['error'] as String?;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DropdownMenu<String>(
+            key: ValueKey(where),
             expandedInsets: EdgeInsets.zero,
             label: const Text('Where the work is done'),
-            leadingIcon: Icon(state.pc == null ? Icons.phone_android_outlined : Icons.desktop_windows_outlined),
-            initialSelection: state.pc ?? '',
+            leadingIcon: Icon(switch (where) {
+              AppState.automatic => Icons.alt_route,
+              AppState.thisPhone => Icons.phone_android_outlined,
+              _ => Icons.desktop_windows_outlined,
+            }),
+            initialSelection: where,
             requestFocusOnTap: false,
-            onSelected: (v) => state.usePc(v == '' ? null : v),
+            onSelected: (v) => attempt(context, () => state.setWhere(v!)),
             dropdownMenuEntries: [
-              const DropdownMenuEntry(value: '', label: 'This phone'),
-              for (final pc in state.pcs) DropdownMenuEntry(value: pc['id'] as String, label: '${pc['name']}'),
+              const DropdownMenuEntry(value: AppState.automatic, label: 'Automatic, ask me before each start'),
+              const DropdownMenuEntry(value: AppState.thisPhone, label: 'Always this phone'),
+              for (final pc in state.pcs) DropdownMenuEntry(value: pc['id'] as String, label: 'Always ${pc['name']}'),
             ],
           ),
-          if (state.pc != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              about?['error'] as String? ??
-                  'The file is sent to your own PC, encrypted and only inside your network. The original stays here.',
-              style: about?['error'] == null ? mutedText(context) : const TextStyle(color: warningColor),
-            ),
-            if (missing.isNotEmpty)
-              Text(
-                'The PC still needs: ${missing.join(', ')}. Download it on the PC under AI Models.',
-                style: const TextStyle(color: warningColor),
-              ),
-          ],
+          const SizedBox(height: 6),
+          Text(
+            error ??
+                switch (where) {
+                  AppState.automatic =>
+                    'The app compares the places, recommends one and says why. You decide each time.',
+                  AppState.thisPhone => 'Nothing is sent.',
+                  _ =>
+                    'Files are sent to your own PC, encrypted and only inside your network. The originals stay here.',
+                },
+            style: error == null ? mutedText(context) : const TextStyle(color: warningColor),
+          ),
         ],
       ),
     );
   }
+}
+
+const _placeIcons = {
+  ProcessingLocation.localAndroid: Icons.phone_android_outlined,
+  ProcessingLocation.localWindows: Icons.desktop_windows_outlined,
+  ProcessingLocation.cloud: Icons.cloud_outlined,
+};
+
+/// Shows the recommendation with its reasons, and what the other places would mean. Returns the chosen place.
+Future<WorkPlace?> askWhere(BuildContext context, AppState state, Json media, String type, Json params) =>
+    showModalBottomSheet<WorkPlace>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _RouteSheet(state.plan(media, type, params)),
+    );
+
+class _RouteSheet extends StatelessWidget {
+  const _RouteSheet(this.plan);
+  final Future<Recommendation> plan;
+
+  static String _time(WorkPlace p) => p.seconds == null
+      ? 'Not known before the first time'
+      : 'About ${longTime(p.seconds!)}${p.pc == null ? '' : ' plus sending'}, ${p.measured == 'test' ? 'from a short speed test' : 'from earlier work'}';
+
+  Widget _facts(WorkPlace p) => Column(
+    children: [
+      Fact('Time', _time(p)),
+      if ((p.storage ?? 0) > 0) Fact('Storage here', 'Up to ${fileSize(p.storage!)} for a while'),
+      if (p.ram != null) Fact('Memory', 'About ${fileSize(p.ram!)}'),
+    ],
+  );
+
+  Widget _line(IconData icon, String text, {Color? color}) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 16, color: color),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
+
+  List<Widget> _against(WorkPlace p) => [
+    for (final b in p.bad) _line(Icons.remove_circle_outline, b, color: warningColor),
+  ];
+
+  Widget _other(BuildContext context, WorkPlace p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 28),
+      Row(
+        children: [
+          Icon(_placeIcons[p.location]),
+          const SizedBox(width: 10),
+          Expanded(child: Text(p.name, style: Theme.of(context).textTheme.titleSmall)),
+        ],
+      ),
+      const SizedBox(height: 6),
+      if (p.blocked != null)
+        Text(p.blocked!, style: mutedText(context))
+      else ...[
+        _facts(p),
+        const SizedBox(height: 6),
+        for (final g in p.good) _line(Icons.check_circle_outline, g),
+        ..._against(p),
+        const SizedBox(height: 6),
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context, p),
+          child: Text('Process on ${p.pc == null ? 'this phone' : p.name}'),
+        ),
+      ],
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: plan,
+    builder: (context, r) {
+      final plan = r.data, best = plan?.best;
+      return ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        children: [
+          if (r.hasError)
+            Text('${r.error}', style: const TextStyle(color: warningColor))
+          else if (plan == null) ...[
+            const Text('Comparing the places for this work…'),
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+            const SizedBox(height: 20),
+          ] else ...[
+            Text(
+              best == null ? 'No place can do this now' : 'Recommended: ${best.name}',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 10),
+            if (best != null) ...[
+              for (final why in plan.reasons) _line(Icons.check_circle_outline, why),
+              ..._against(best),
+              const SizedBox(height: 10),
+              _facts(best),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: () => Navigator.pop(context, best), child: const Text('Use recommended')),
+            ],
+            for (final p in plan.others) _other(context, p),
+          ],
+          const SizedBox(height: 12),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ],
+      );
+    },
+  );
 }
 
 /// Faces need more memory than a phone has, so this always goes to a PC.
@@ -256,6 +375,42 @@ class _FacePageState extends State<FacePage> {
         ],
       ),
     ),
+  );
+}
+
+/// A video on a phone that has a PC: everything there, or only the sound here.
+class VideoWork extends StatefulWidget {
+  const VideoWork(this.state, this.media, {super.key});
+  final AppState state;
+  final Json media;
+  @override
+  State<VideoWork> createState() => _VideoWorkState();
+}
+
+class _VideoWorkState extends State<VideoWork> {
+  late bool pictures = widget.state.where != AppState.thisPhone;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if ((widget.media['info'] as Json?)?['audio'] != null) ...[
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: true, label: Text('Pictures, on a PC')),
+            ButtonSegment(value: false, label: Text('Only the sound')),
+          ],
+          selected: {pictures},
+          onSelectionChanged: (v) => setState(() => pictures = v.single),
+        ),
+        const SizedBox(height: 14),
+      ],
+      if (pictures || (widget.media['info'] as Json?)?['audio'] == null)
+        VideoPanel(widget.state, widget.media)
+      else
+        SoundPanel(widget.state, widget.media),
+    ],
   );
 }
 
@@ -311,21 +466,18 @@ class _VideoPanelState extends State<VideoPanel> {
           _switch('Clean speech too', 'AI keeps voices. It damages music.', sound, (v) => sound = v),
         const SizedBox(height: 8),
         FilledButton(
-          onPressed: () => attempt(context, () async {
-            await widget.state.restore(widget.media, 'video_restore', {
-              'settings': {
-                'denoise': denoise,
-                'fade': fade,
-                'sharpen': sharpen,
-                'colorize': color,
-                'deflicker': deflicker,
-                'stabilize': stabilize,
-                'enhance': enhance,
-              },
-              'export': {'audio': sound ? 'restore' : 'keep'},
-            });
-            return 'The video is sent to the PC';
-          }),
+          onPressed: () => startWork(context, widget.state, widget.media, 'video_restore', {
+            'settings': {
+              'denoise': denoise,
+              'fade': fade,
+              'sharpen': sharpen,
+              'colorize': color,
+              'deflicker': deflicker,
+              'stabilize': stabilize,
+              'enhance': enhance,
+            },
+            'export': {'audio': sound ? 'restore' : 'keep'},
+          }, back: false),
           child: const Text('Restore video on the PC'),
         ),
         const SizedBox(height: 6),

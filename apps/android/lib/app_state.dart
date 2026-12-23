@@ -9,7 +9,7 @@ import 'package:shared_ui/shared_ui.dart';
 import 'device.dart';
 import 'store.dart';
 
-const writtenBy = 'RestoreAI Studio for Android 0.4.0';
+const writtenBy = 'RestoreAI Studio for Android 0.5.0';
 
 const mediaTypes = {
   'photo': ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/heic', 'image/heif'],
@@ -62,7 +62,10 @@ class AppState extends ChangeNotifier {
 
   /// What each paired PC said last, or its `error`.
   final pcAbout = <String, Json>{};
-  String? pc; // the PC for new work; null: this phone
+
+  /// Where new work is done: [automatic], [thisPhone] or the id of a paired PC.
+  String where = automatic;
+  static const automatic = 'auto', thisPhone = 'phone';
   StreamSubscription<Json>? _changes;
   final _ending = <int>{};
   bool ready = false, importing = false;
@@ -83,6 +86,8 @@ class AppState extends ChangeNotifier {
       ];
       await _reconnect();
       pcs = await device.pcs();
+      final chosen = await store.setting('where');
+      if (chosen == thisPhone || pcs.any((pc) => pc['id'] == chosen)) where = chosen! as String;
       ready = true;
       _log('started');
       notifyListeners();
@@ -141,10 +146,27 @@ class AppState extends ChangeNotifier {
     return id;
   }
 
+  bool _closed = false;
+  Future<void> _reports = Future.value(); // reports are noted one after another
+
+  /// Ends after the last report was noted, so that nothing is written to a closed database.
+  Future<void> close() async {
+    await _changes?.cancel();
+    await _reports;
+    dispose();
+    await store.close();
+  }
+
   @override
   void dispose() {
+    _closed = true;
     unawaited(_changes?.cancel());
     super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_closed) super.notifyListeners(); // an answer of a PC can come later
   }
 
   // Windows PCs
@@ -181,17 +203,110 @@ class AppState extends ChangeNotifier {
     final told = await device.removePc(pc['id'] as String);
     pcs = await device.pcs();
     pcAbout.remove(pc['id']);
-    if (this.pc == pc['id']) this.pc = null;
+    if (where == pc['id']) await setWhere(automatic);
     notifyListeners();
     return told ? null : 'Removed here. The PC could not be reached, so remove this phone there too.';
   }
 
-  /// Chooses where new work is done. The choice stays until the app is closed.
-  void usePc(String? id) {
-    pc = id;
+  Future<void> setWhere(String value) async {
+    where = value;
     notifyListeners();
-    if (id != null) unawaited(askPc(id));
+    await store.setSetting('where', value);
+    if (pcs.any((pc) => pc['id'] == value)) unawaited(askPc(value));
   }
+
+  // The router
+
+  PlannedWork _work(Json media, String type, Json params) {
+    final info = media['info'] as Json? ?? const {}, seconds = (info['seconds'] as num?)?.toDouble();
+    final rate = info['frame_rate'] as num?;
+    return PlannedWork(
+      type: type,
+      params: params,
+      kind: media['kind'] as String,
+      bytes: media['size_bytes'] as int,
+      ending: p.extension(media['path'] as String).toLowerCase(),
+      width: media['width'] as int?,
+      height: media['height'] as int?,
+      seconds: seconds,
+      frames: info['frames'] as int? ?? (rate == null || seconds == null ? null : (rate * seconds).round()),
+      channels: info['channels'] as int? ?? 2,
+    );
+  }
+
+  /// Compares this phone and the paired PCs for one piece of work, with what is true right now.
+  Future<Recommendation> plan(Json media, String type, Json params) async {
+    final work = _work(media, type, params);
+    await measure();
+    final waiting = jobs.where((j) => isOurs(j) && const ['queued', 'running'].contains(j['status'])).toList();
+    final here = waiting.where((j) => j['device_id'] == null).length;
+    final model = neededModel(type, params), rate = await _speed(work, measure: here == 0);
+    final answers = await Future.wait([
+      for (final pc in pcs)
+        device
+            .planPc(pc['id'] as String, {...work.toPlan(), 'params': _forPc(type, params)})
+            .then<Json>(
+              (a) => a,
+              onError: (Object e) => <String, dynamic>{'error': e is AppException ? e.message : '$e'},
+            ),
+    ]);
+    return recommend([
+      judgePhone(
+        work,
+        capabilities!,
+        model: model == null
+            ? null
+            : {
+                'name': model['name'],
+                'ready': model['ready'],
+                'bytes': model['file_size_bytes'],
+                'ram_mb': (model['android'] as Json)['ram_mb'],
+              },
+        seconds: rate == null ? null : rate.$1 * work.amount!,
+        measured: rate?.$2,
+        waiting: here,
+      ),
+      for (final (i, pc) in pcs.indexed) judgePc(work, pc, answers[i]),
+      noCloud(),
+    ]);
+  }
+
+  /// Seconds for one unit of this work on this phone, and where that is from. Null while nothing was measured.
+  Future<(double, String)?> _speed(PlannedWork work, {required bool measure}) async {
+    if (work.amount == null) return null;
+    final known = (await store.setting('speeds') as Json? ?? const {})[work.speedName] as List?;
+    if (known != null) {
+      final sorted = [for (final v in known) (v as num).toDouble()]..sort();
+      return (sorted[sorted.length ~/ 2], 'history');
+    }
+    if (work.type != 'photo_upscale') return null;
+    if (!measure || (capabilities!['ram_free_bytes'] as num) < 6e8) return null;
+    try {
+      _tested ??= await device.speedTest(
+        'packages/restoreai_models/${(modelFor(work.type)['android'] as Json)['asset']}',
+      );
+      return (_tested!, 'test');
+    } on AppException catch (e) {
+      _log('speed test: ${e.code}');
+      return null;
+    }
+  }
+
+  double? _tested;
+
+  /// Remembers how fast finished work was. Continued work is left out, because its time is only a part.
+  Future<void> _learn(Json job) async {
+    final took = ((job['stats'] as Json?)?['seconds'] as num?)?.toDouble();
+    final media = this.media.values.expand((l) => l).where((m) => m['id'] == job['media_id']).firstOrNull;
+    if (took == null || media == null || job['device_id'] != null || _continued.contains(job['id'])) return;
+    final work = _work(media, job['type'] as String, job['params'] as Json), amount = work.amount;
+    if (amount == null) return;
+    final speeds = {...await store.setting('speeds') as Json? ?? const <String, dynamic>{}};
+    speeds[work.speedName] = [took / amount, ...speeds[work.speedName] as List? ?? const []].take(5).toList();
+    await store.setSetting('speeds', speeds);
+  }
+
+  final _continued = <int>{};
 
   /// Made on this phone or for it, so its file is here.
   static bool isOurs(Json job) => job['location'] == ProcessingLocation.localAndroid.id || job['device_id'] != null;
@@ -203,7 +318,9 @@ class AppState extends ChangeNotifier {
   /// Brings the list together with the work that Android did while the app was closed.
   Future<void> _reconnect() async {
     await _changes?.cancel();
-    _changes = device.changes.listen((r) => unawaited(_changed(r)));
+    _changes = device.changes.listen((r) {
+      _reports = _reports.then((_) => _changed(r)).catchError((Object e) => _log('report: $e'));
+    });
     final known = {for (final r in await device.jobs()) r['id'] as String: r};
     for (final job in [...jobs]) {
       if (!isOurs(job) || _over(job['status'])) continue;
@@ -255,6 +372,7 @@ class AppState extends ChangeNotifier {
       return notifyListeners();
     }
     job['eta'] = r['eta'];
+    if (status == 'running' && job['started_at'] != null) _continued.add(job['id'] as int);
     if (!_over(status)) {
       return _set(job, {
         'status': status,
@@ -276,6 +394,7 @@ class AppState extends ChangeNotifier {
         'finished_at': now(),
       });
       _log('${job['type']} $status ${r['error_code'] ?? ''}');
+      if (status == 'done') await _learn(job);
       await device.forgetJob(name);
     } finally {
       _ending.remove(job['id']);
@@ -300,15 +419,15 @@ class AppState extends ChangeNotifier {
     return 'This device has ${fileSize(has)} of memory. This function may not work here; the Windows app has it too.';
   }
 
-  /// Starts work on one photo or recording.
-  Future<int> restore(Json media, String type, Json params) async {
+  /// Starts work on one file, on this phone or on the PC with the id [pc].
+  Future<int> restore(Json media, String type, Json params, {String? pc}) async {
     if (type == 'audio_preview') {
       // Only the last preview of a recording is kept.
       for (final old in jobs.where((j) => j['type'] == type && j['media_id'] == media['id']).toList()) {
         await deleteJob(old);
       }
     }
-    final id = await store.addJob(media, type, params, pc: type == 'audio_preview' ? null : pc);
+    final id = await store.addJob(media, type, params, pc: pc);
     await _begin(id);
     return id;
   }
@@ -325,9 +444,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// The PC has the same functions under the same names. Only sound settings are arranged differently there.
-  static Json _forPc(Json job) {
-    final params = job['params'] as Json;
-    return job['type'] == 'audio_restore' ? params['sound'] as Json : params;
+  static Json _forPc(String type, Json params) => type == 'audio_restore' ? params['sound'] as Json : params;
+
+  /// The AI model this work needs on this phone, if any.
+  Json? neededModel(String type, Json params) {
+    if (pcOnly.contains(type)) return null;
+    final sound = params['sound'] as Json?;
+    return sound != null && sound['noise'] != 'speech' ? null : modelFor(sound == null ? type : 'audio_restore');
   }
 
   Future<void> _send(Json job) {
@@ -341,11 +464,10 @@ class AppState extends ChangeNotifier {
         'work': type,
         'source': job['source_path'],
         'results': p.join(files, 'Results'),
-        'params': _forPc(job),
+        'params': _forPc(type, params),
       });
     }
-    final sound = params['sound'] as Json?;
-    final model = sound != null && sound['noise'] != 'speech' ? null : modelFor(sound == null ? type : 'audio_restore');
+    final model = neededModel(type, params);
     final android = model?['android'] as Json?;
     if (model != null && model['ready'] != true) {
       throw AppException('Download the AI model for this first.', code: 'MODEL_NOT_INSTALLED');

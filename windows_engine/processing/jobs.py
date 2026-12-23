@@ -19,6 +19,7 @@ from ai_engine.image import upscale
 from ai_engine.inference.tasks import MODELS, TASKS, models_for
 from ai_engine.video import movie
 
+from . import forecast
 from ..storage import settings as settings_mod
 from ..storage.temp import GB, StorageError, TempStore
 
@@ -181,6 +182,8 @@ class JobQueue:
                 self.on_done(self.get(job_id, full=True), result)
             except Exception as e:
                 result = {"error": f"{type(e).__name__}: {e}"}
+        if "output" in result:
+            self._learn(job_id, result["stats"].get("seconds"))
         note = {}
         try:  # before the status changes, so an ended job never has files left
             self.store().remove(job_id)
@@ -202,11 +205,27 @@ class JobQueue:
             log.info("job %s %s %s", job_id, status["status"], status.get("error_code", ""))
             self._update(job_id, **status, **note, finished_at=now())
 
+    def _learn(self, job_id, took):
+        job = self.get(job_id, full=True)
+        media = self.db.one("SELECT width, height, info FROM media_files WHERE id=?", job["media_id"])
+        # The time of the second half says nothing about the whole.
+        if media and not self.db.one("SELECT 1 FROM processing_history WHERE job_id=? AND event='resumed'", job_id):
+            facts = {**json.loads(media["info"] or "{}"), **{k: media[k] for k in ("width", "height") if media[k]}}
+            forecast.learn(self.db, job["type"], facts, job["params"], took)
+
     def _provider(self, s, models):
         if s.provider == "cpu" or not any(MODELS[m].gpu for m in models):
             return CPU
         tested = (self.hardware.latest()["inference"] or {}).get("selected")
         return DML if s.provider == "gpu" or tested == DML else CPU
+
+    def check_memory(self, need):
+        limit, available = settings_mod.load(self.db).ram_limit_gb, psutil.virtual_memory().available
+        if need > limit * GB:
+            raise JobError(f"This needs about {need / GB:.1f} GB of memory, above the limit of {limit:g} GB in Settings.", "INSUFFICIENT_RAM")
+        if need > available:
+            raise JobError(f"This needs about {need / GB:.1f} GB of memory but only {available / GB:.1f} GB is free. "
+                           "Close other programs and resume the job.", "INSUFFICIENT_RAM")
 
     def _run(self, job):
         s = settings_mod.load(self.db)
@@ -225,13 +244,7 @@ class JobQueue:
         else:
             h, w = load_image(job["source_path"]).shape[:2]
             need = task.ram(w, h)
-        if need > s.ram_limit_gb * GB:
-            raise JobError(f"This needs about {need / GB:.1f} GB of memory, above the limit of "
-                                   f"{s.ram_limit_gb:g} GB in Settings.", "INSUFFICIENT_RAM")
-        available = psutil.virtual_memory().available
-        if need > available:
-            raise JobError(f"This needs about {need / GB:.1f} GB of memory but only "
-                                   f"{available / GB:.1f} GB is free. Close other programs and resume the job.", "INSUFFICIENT_RAM")
+        self.check_memory(need)
         temp = self.store().reserve(job["id"], {"photo_upscale": lambda: upscale.temp_bytes(w, h),
                                                  "video_restore": lambda: movie.temp_bytes(params),
                                                  "audio_restore": lambda: restore.temp_bytes(params)}.get(job["type"], int)())

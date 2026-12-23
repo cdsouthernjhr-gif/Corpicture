@@ -129,6 +129,9 @@ class PcLink(@Volatile var place: Place, private val fingerprint: String?, priva
 
     fun about() = json("GET", "/v1/pc", timeout = 10_000)
 
+    /** Asks what this work would mean for the PC. Nothing is started. */
+    fun plan(work: JSONObject) = json("POST", "/v1/plan", work, 15_000)
+
     /** The PC forgets this phone. */
     fun leave() {
         json("DELETE", "/v1/pc", timeout = 20_000)

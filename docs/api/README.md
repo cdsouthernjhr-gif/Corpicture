@@ -43,6 +43,7 @@ Pelayan untuk telefon yang dipasangkan: HTTPS sahaja, port 47653 (atau port lain
 | `POST /v1/pair` | `id`, `name`, `nonce` telefon; jawapan `session`, `nonce`, `id`, `name` PC |
 | `POST /v1/pair/{session}` | `proof` telefon; jawapan `token` dan `proof` PC |
 | `GET, DELETE /v1/pc` | Nama, ruang kosong, fungsi dan model yang tiada; atau tamatkan pasangan |
+| `POST /v1/plan` | Penilaian PC sebelum apa-apa dihantar: `type`, `kind`, `ending`, `size`, `width`, `height`, `seconds`, `frames`, `params`. Jawapan `problem`, `code`, `seconds`, `basis` (`history`, `test` atau kosong), `ram_bytes`, `ram_free_bytes`, `disk_free_bytes`, `cpu_percent`, `waiting` |
 | `POST /v1/jobs` | Mulakan atau sambung: `key`, `name`, `kind`, `size`, `sha256`, `type`, `params` |
 | `GET /v1/jobs/{key}` | `status`, `received`, `progress`, `note`, `error`, dan `result` apabila siap |
 | `PUT /v1/jobs/{key}/data?offset=` | Satu bahagian, paling besar 4 MB. Jawapan `received` menyatakan tempat untuk sambung |

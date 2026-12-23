@@ -264,9 +264,8 @@ class _MediaDetailsState extends State<MediaDetails> {
             else if (photo)
               PhotoActions(state, media)
             else ...[
-              if (media['kind'] == 'video') WherePicker(state, types: const ['video_restore']),
-              if (media['kind'] == 'video' && state.pc != null)
-                VideoPanel(state, media)
+              if (media['kind'] == 'video' && state.pcs.isNotEmpty)
+                VideoWork(state, media)
               else if (info['audio'] != null)
                 SoundPanel(state, media)
               else
@@ -632,11 +631,18 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
-        const Section(
+        Section(
           title: 'Where work is done',
-          child: Text(
-            'On this device. Work goes on when you leave the app, and pauses when the battery is low or the storage '
-            'is full. Using your PC or the cloud is not built yet.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              WherePicker(widget.state),
+              Text(
+                'Work on this phone goes on when you leave the app, and pauses when the battery is low or the storage is '
+                'full. The cloud is not available.',
+                style: mutedText(context),
+              ),
+            ],
           ),
         ),
         const Section(
@@ -644,7 +650,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Text(
             'Your files stay on this device. The app has no account, and Android does not back up its files to the '
             'cloud. The internet is used only to download an AI model when you ask for it. Files go to a Windows PC only '
-            'when you paired it and chose it for the work.',
+            'when you paired it and chose it for the work, or agreed to the recommendation.',
           ),
         ),
         Section(
@@ -652,7 +658,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('RestoreAI Studio for Android 0.4.0'),
+              const Text('RestoreAI Studio for Android 0.5.0'),
               TextButton(
                 onPressed: () => showLicensePage(context: context),
                 child: const Text('Licenses'),

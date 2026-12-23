@@ -209,7 +209,9 @@ class PhotoActions extends StatelessWidget {
   final Json media;
 
   Future<void> _open(BuildContext context, String type, Widget page) async {
-    final model = state.pc == null ? state.modelFor(type) : null; // a PC has its own models
+    // A PC has its own models, so with one the user decides about the download later.
+    final here = state.pcs.isEmpty || state.where == AppState.thisPhone;
+    final model = here && !pcOnly.contains(type) ? state.modelFor(type) : null;
     if (model != null && model['ready'] != true) {
       final job = model['job'] as Json?;
       if (job == null || job['status'] == 'interrupted') return askDownload(context, state, model);
@@ -224,7 +226,7 @@ class PhotoActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        WherePicker(state, types: const ['photo_upscale', 'photo_repair', 'photo_colorize', 'photo_face']),
+        if (state.pcs.isNotEmpty) WherePicker(state),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -244,7 +246,7 @@ class PhotoActions extends StatelessWidget {
               icon: const Icon(Icons.palette_outlined),
               label: const Text('Add color'),
             ),
-            if (state.pc != null)
+            if (state.pcs.isNotEmpty)
               FilledButton.tonalIcon(
                 onPressed: () => _open(context, 'photo_face', FacePage(state, media)),
                 icon: const Icon(Icons.face_retouching_natural_outlined),
@@ -258,13 +260,37 @@ class PhotoActions extends StatelessWidget {
   }
 }
 
-/// Starts the work and goes back to the photo, where the progress is shown.
-Future<void> startWork(BuildContext context, AppState state, Json media, String type, Json params) =>
-    attempt(context, () async {
-      await state.restore(media, type, params);
-      if (context.mounted) Navigator.pop(context);
-      return null;
-    });
+/// Asks where, unless the user has chosen a place for all work, and starts. [back] returns to the photo, where the
+/// progress is shown.
+Future<void> startWork(
+  BuildContext context,
+  AppState state,
+  Json media,
+  String type,
+  Json params, {
+  bool back = true,
+}) async {
+  var pc = state.pcs.any((pc) => pc['id'] == state.where) ? state.where : null;
+  final decided =
+      params['into_video'] == true || pc != null || state.where == AppState.thisPhone && !pcOnly.contains(type);
+  if (params['into_video'] == true) pc = null;
+  if (!decided) {
+    final place = await askWhere(context, state, media, type, params);
+    if (place == null || !context.mounted) return;
+    pc = place.pc;
+    final model = pc == null ? state.neededModel(type, params) : null;
+    if (model != null && model['ready'] != true) {
+      await askDownload(context, state, model);
+      if (context.mounted) await attempt(context, () async => 'Start again when the AI model is on this phone.');
+      return;
+    }
+  }
+  await attempt(context, () async {
+    await state.restore(media, type, params, pc: pc);
+    if (back && context.mounted) Navigator.pop(context);
+    return null;
+  });
+}
 
 class EnlargePage extends StatefulWidget {
   const EnlargePage(this.state, this.media, {super.key});
@@ -526,7 +552,7 @@ class _SoundPanelState extends State<SoundPanel> {
         for (final j in jobs)
           JobTile(state, j, key: ValueKey(j['id']), onShow: () => setState(() => shown = j['id'] as int)),
         const SizedBox(height: 6),
-        if (!video) WherePicker(state, types: const ['audio_restore']),
+        if (!video && state.pcs.isNotEmpty) WherePicker(state),
         SegmentedButton<String>(
           showSelectedIcon: false,
           segments: const [
@@ -584,11 +610,11 @@ class _SoundPanelState extends State<SoundPanel> {
         ),
         const SizedBox(height: 8),
         FilledButton(
-          onPressed: () => attempt(context, () async {
-            await state.restore(media, 'audio_restore', {'sound': sound, if (video) 'into_video': true});
+          onPressed: () async {
+            final work = {'sound': sound, if (video) 'into_video': true};
+            await startWork(context, state, media, 'audio_restore', work, back: false);
             if (mounted) setState(() => shown = null);
-            return null;
-          }),
+          },
           child: Text(video ? 'Clean the sound of the video' : 'Restore recording'),
         ),
         const SizedBox(height: 6),

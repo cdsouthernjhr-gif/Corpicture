@@ -87,18 +87,17 @@ void main() {
       // Paused, taken over by a new start of the app, and continued.
       final big = await s.continueWith(job);
       final paused = await s.restore(big, 'photo_upscale', {'scale': 4});
-      await _until(s, paused, (j) => (j['progress'] as num) > 0.1);
+      // Finished rows of tiles are kept; this photo has 4 rows of 4.
+      await _until(s, paused, (j) => (j['progress'] as num) > 0.3);
       await s.pauseJob(_job(s, paused));
       await _until(s, paused, (j) => j['status'] == 'interrupted');
-      final at = _job(s, paused)['progress'] as num;
-      s.dispose();
-      await s.store.close();
+      await s.close();
       s = newAppState();
       await s.start();
       expect(_job(s, paused)['status'], 'interrupted');
       await s.resumeJob(_job(s, paused));
       await _until(s, paused, (j) => j['status'] == 'running' && (j['progress'] as num) > 0);
-      expect(_job(s, paused)['progress'] as num, greaterThanOrEqualTo(at * 0.9));
+      expect(_job(s, paused)['progress'] as num, greaterThan(0.93 / 4));
       job = await _done(s, paused);
       final huge = await _look(job['output_path'] as String);
       expect((huge.width, huge.height), (2048, 2560));
@@ -152,8 +151,7 @@ void main() {
         await s.deleteModel(s.modelFor(type));
       }
       expect(Directory('${s.files}/Results').listSync(), isEmpty);
-      s.dispose();
-      await s.store.close();
+      await s.close();
     });
   });
 
@@ -205,8 +203,7 @@ void main() {
       expect(facts['audio'], isNotNull);
 
       await s.deleteProject(id);
-      s.dispose();
-      await s.store.close();
+      await s.close();
     });
   });
 
@@ -236,8 +233,19 @@ void main() {
 
       final id = await s.createProject('On the PC');
       final photo = await _add(s, id, 'photo', 'portrait.jpg', 'image/jpeg', turnedPhoto);
-      s.usePc(s.pcs.single['id'] as String);
-      var job = await _done(s, await s.restore(photo, 'photo_upscale', {'scale': 2}));
+      final here = s.pcs.single['id'] as String;
+
+      // The router asks the phone and the PC. The emulator is measured with the real model.
+      var plan = await s.plan(photo, 'photo_upscale', {'scale': 2});
+      debugPrint(
+        'router: ${[plan.best, ...plan.others].map((p) => '${p?.name} ${p?.score} ${p?.seconds} ${p?.measured} ${p?.blocked}')}',
+      );
+      final phone = [?plan.best, ...plan.others].firstWhere((p) => p.location == ProcessingLocation.localAndroid);
+      expect((phone.measured, phone.seconds! > 0), ('test', true));
+      expect([?plan.best, ...plan.others].firstWhere((p) => p.pc == here).blocked, null);
+      plan = await s.plan(photo, 'photo_face', {'strength': 0.8}); // the PC of this test has no model for faces
+      expect(plan.best, null);
+      var job = await _done(s, await s.restore(photo, 'photo_upscale', {'scale': 2}, pc: here));
       debugPrint('upscale on the PC: ${job['stats']}');
       final large = await _look(job['output_path'] as String);
       expect((large.width, large.height), (512, 640));
@@ -248,7 +256,7 @@ void main() {
         s,
         await s.restore(noisy, 'audio_restore', {
           'sound': {...defaultSound, 'noise': 'gentle', 'hum': -1, 'normalize': false, 'strength': 1.0},
-        }),
+        }, pc: here),
       );
       expect(((job['stats'] as Json)['peaks_after'] as List).length, 600);
 
@@ -257,18 +265,21 @@ void main() {
         s,
         await s.restore(video, 'video_restore', {
           'settings': {'denoise': 1, 'fade': 0.5},
-        }),
+        }, pc: here),
       );
       final facts = await s.device.mediaInfo(job['output_path'] as String, 'video');
       expect((facts['width'], facts['height'], facts['codec'], facts['frames']), (128, 96, 'avc', 20));
+
+      plan = await s.plan(photo, 'photo_upscale', {'scale': 2});
+      final known = [?plan.best, ...plan.others].firstWhere((p) => p.pc == here);
+      expect((known.measured, known.seconds! > 0), ('history', true)); // learned from the work above
 
       // Nothing stays on the PC, except the lines in the list.
       final left = await _onPc('GET', '/bridge');
       expect({for (final j in left['jobs'] as List) (j as Json)['status']}, {'delivered'});
 
       // The pairing survives a restart of the app, and ends at once when the PC removes the phone.
-      s.dispose();
-      await s.store.close();
+      await s.close();
       s = newAppState();
       await s.start();
       final pc = s.pcs.single;
@@ -277,8 +288,7 @@ void main() {
       for (final d in (await _onPc('GET', '/bridge'))['devices'] as List) {
         await _onPc('DELETE', '/bridge/devices/${(d as Json)['id']}');
       }
-      s.usePc(pc['id'] as String);
-      final refused = await s.restore(s.media['photo']!.first, 'photo_upscale', {'scale': 2});
+      final refused = await s.restore(s.media['photo']!.first, 'photo_upscale', {'scale': 2}, pc: here);
       for (var i = 0; i < 300 && _job(s, refused)['status'] != 'failed'; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
@@ -286,8 +296,7 @@ void main() {
       expect(await s.removePc(pc), null);
       expect(s.pcs, isEmpty);
       await s.deleteProject(id);
-      s.dispose();
-      await s.store.close();
+      await s.close();
     });
   });
 }

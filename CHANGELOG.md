@@ -2,6 +2,9 @@
 
 ## 0.3.0 (belum dikeluarkan)
 
+- **Smart Processing Router:** sebelum setiap kerja, telefon membandingkan dirinya dengan PC yang dipasangkan, mencadangkan satu tempat dan menerangkan sebabnya, dengan masa, storan dan memori. Anda boleh memilih tempat lain, atau menetapkan satu tempat untuk semua kerja dalam Settings.
+- Masa datang daripada kerja lepas pada peranti itu, atau ujian laju yang pendek untuk pembesaran foto. Jika belum pernah diukur, aplikasi menyatakannya.
+- Diperbaiki: membersihkan bunyi video sentiasa berjalan pada telefon, walaupun PC dipilih.
 - **Device Bridge:** pasangkan telefon dengan PC melalui QR atau kod sekali guna, dan hantar foto, rakaman atau video untuk dipulihkan pada PC. Hasil kembali ke telefon dengan sendirinya.
 - Wajah dan gambar video kini boleh dipulihkan dari telefon, melalui PC.
 - Penghantaran bersambung selepas Wi-Fi terputus, apabila aplikasi ditutup, atau apabila alamat PC berubah.

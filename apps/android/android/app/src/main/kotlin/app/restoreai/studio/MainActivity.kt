@@ -27,10 +27,13 @@ import android.provider.OpenableColumns
 import android.util.Size
 import app.restoreai.engine.Finder
 import app.restoreai.engine.JobError
+import app.restoreai.engine.OnnxModel
 import app.restoreai.engine.PairLink
 import app.restoreai.engine.Pairing
 import app.restoreai.engine.PcLink
 import app.restoreai.engine.Place
+import app.restoreai.engine.Rules
+import app.restoreai.engine.Upscale
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.CaptureActivity
 import io.flutter.embedding.android.FlutterActivity
@@ -126,6 +129,14 @@ class MainActivity : FlutterActivity() {
             "pcPairBegin" -> run(result, network) { beginPairing(call) }
             "pcPairFinish" -> run(result, network) { finishPairing(call.argument("code")) }
             "pcAbout" -> run(result, network) { Pcs.ask(applicationContext, call.argument("id")!!, PcLink::about).toString() }
+            "pcPlan" -> run(result, network) {
+                val work = JSONObject(call.argument<String>("work")!!)
+                Pcs.ask(applicationContext, call.argument("id")!!) { it.plan(work) }.toString()
+            }
+            "speedTest" -> run(result) {
+                val model = assets.open("flutter_assets/${call.argument<String>("asset")}").use { it.readBytes() }
+                OnnxModel.open(model, Rules.threads(Runtime.getRuntime().availableProcessors()), false).use(Upscale::speed)
+            }
             "pcRemove" -> run(result, network) {
                 val id: String = call.argument("id")!!
                 try {
@@ -425,6 +436,7 @@ class MainActivity : FlutterActivity() {
             "cores" to Runtime.getRuntime().availableProcessors(),
             "ram_bytes" to memory.totalMem,
             "ram_free_bytes" to memory.availMem,
+            "ram_threshold_bytes" to memory.threshold,
             "low_ram_device" to activity.isLowRamDevice,
             "disk_free_bytes" to disk.availableBytes,
             "disk_bytes" to disk.totalBytes,

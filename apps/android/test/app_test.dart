@@ -132,6 +132,25 @@ class FakeDevice implements Device {
             },
           },
         };
+  Json answer = {};
+  final asked = <Json>[];
+  @override
+  Future<Json> planPc(String id, Json work) async {
+    asked.add(work);
+    if (pcProblem != null) throw pcProblem!;
+    return {
+      'problem': null, 'seconds': null, 'basis': null, 'ram_bytes': 1e9, 'ram_free_bytes': 9e9, //
+      'disk_free_bytes': 1e11, 'cpu_percent': 3.0, 'waiting': 0, ...answer,
+    };
+  }
+
+  double speed = 10; // seconds for a million pixels
+  @override
+  Future<double> speedTest(String asset) async {
+    calls.add('speed $asset');
+    return speed;
+  }
+
   @override
   Future<bool> removePc(String id) async {
     paired = [];
@@ -469,6 +488,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Start'));
     await settled();
+    expect(find.text('Recommended: This phone'), findsOneWidget);
+    expect(find.textContaining('from a short speed test'), findsOneWidget); // 0.48 million pixels, 10 s each
+    expect(find.text('Cloud'), findsOneWidget);
+    await tester.tap(find.text('Use recommended'));
+    await settled();
     expect(device.specs.values.last['params'], {'scale': 4});
     expect(find.text('Upscale 4x'), findsOneWidget);
     await tester.runAsync(() async {
@@ -496,6 +520,9 @@ void main() {
     // Zoomed 2.5 times: 50 pixels on the screen are 40 in this photo of 800 on 400.
     expect(painter.strokes.single.points.last.dx - painter.strokes.single.points.first.dx, closeTo(40, 12));
     await tester.tap(find.text('Repair the marked places'));
+    await settled();
+    expect(find.text('Not known before the first time'), findsOneWidget);
+    await tester.tap(find.text('Use recommended'));
     await settled();
     final spec = device.specs.values.last;
     expect((spec['model'] as Json)['path'], endsWith('Models/lama-opencv.onnx'));
@@ -561,6 +588,9 @@ void main() {
     expect([compare.before, compare.after], [endsWith('o.wav'), endsWith('p.wav')]);
     await press('Speech');
     await press('Restore recording');
+    await tester.calm();
+    await press('Use recommended');
+    await tester.calm();
     spec = device.specs.values.last;
     expect((spec['type'], (spec['model'] as Json)['ram_mb']), ('audio_restore', 250));
     // A new preview replaces the old one and its files.
@@ -628,8 +658,10 @@ void main() {
     await s.pair(code: 'ABCD2345');
     await settle();
     expect(s.pcAbout['aa']!['free_bytes'], 5e10);
-    s.usePc('aa');
-    await s.restore(s.media['photo']!.single, 'photo_face', {'strength': 0.5}); // no model for this on the phone
+    await s.setWhere('aa');
+    await s.restore(s.media['photo']!.single, 'photo_face', {
+      'strength': 0.5,
+    }, pc: 'aa'); // no model for this on the phone
     final name = device.specs.keys.single, spec = device.specs.values.single;
     expect((spec['type'], spec['work'], spec['kind'], spec['pc']), ('pc_job', 'photo_face', 'photo', 'aa'));
     expect(spec['params'], {'strength': 0.5});
@@ -649,11 +681,11 @@ void main() {
 
     // Sound settings have another form on the PC, and a preview is always made here.
     await s.import('audio');
-    await s.restore(s.media['audio']!.single, 'audio_restore', {'sound': defaultSound});
+    await s.restore(s.media['audio']!.single, 'audio_restore', {'sound': defaultSound}, pc: 'aa');
     expect((device.specs.values.last['params'] as Json)['noise'], 'speech');
     device.pcProblem = AppException('The PC does not answer.', code: 'PC_UNREACHABLE');
     expect(await s.removePc(s.pcs.single), contains('remove this phone there too'));
-    expect(s.pc, null);
+    expect(s.where, AppState.automatic);
     expect(s.pcs, isEmpty);
     expect(device.calls, contains('cancel')); // its unfinished work
     await s.store.close();
@@ -695,13 +727,102 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(home: MediaDetails(s, s.media['photo']!.single)));
     await tester.pump();
-    expect(find.text('Restore faces'), findsNothing);
-    s.usePc('aa');
+    // Faces are only possible on the PC, which lacks the model: the reason is shown and nothing starts.
+    device.answer = {'problem': 'The PC needs the GFPGAN 1.4 model for this.'};
+    await tester.tap(find.text('Restore faces'));
     await tester.calm();
-    expect(find.text('Restore faces'), findsOneWidget);
-    expect(find.textContaining('The PC still needs: GFPGAN 1.4'), findsOneWidget);
+    await tester.tap(find.text('Start'));
+    await tester.runAsync(settle);
+    await tester.calm();
+    expect(find.text('No place can do this now'), findsOneWidget);
+    expect(find.text('The PC needs the GFPGAN 1.4 model for this.'), findsOneWidget);
+    expect(find.text('Use recommended'), findsNothing);
+    device.answer = {};
+    await tester.tap(find.text('Cancel'));
+    await tester.calm();
+    expect(device.specs, isEmpty);
+    // Now it can, and only the user's yes sends the photo.
+    await tester.tap(find.text('Start'));
+    await tester.runAsync(settle);
+    await tester.calm();
+    expect(find.text('Recommended: STUDIO-PC'), findsOneWidget);
+    await tester.tap(find.text('Use recommended'));
+    await tester.runAsync(settle);
+    await tester.calm();
+    expect((device.specs.values.single['type'], device.specs.values.single['pc']), ('pc_job', 'aa'));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(s.store.close);
+  });
+
+  test('the router learns from finished work, and the choice is kept', () async {
+    var s = newState();
+    await s.start();
+    await s.import('photo');
+    final photo = s.media['photo']!.single;
+    Future<WorkPlace> phone() async => (await s.plan(photo, 'photo_upscale', {'scale': 2})).best!;
+    expect((await phone()).seconds, closeTo(4.8, 0.01));
+    expect((await phone()).measured, 'test');
+    expect(device.calls.where((c) => c.startsWith('speed')), hasLength(1)); // measured once
+    Future<void> work(double seconds, {bool paused = false}) async {
+      final id = await s.restore(photo, 'photo_upscale', {'scale': 2});
+      final name = device.specs.keys.last;
+      device.report(name, 'running', 0.1);
+      await settle();
+      if (paused) {
+        device.report(name, 'interrupted', 0.5);
+        await settle();
+        await s.resumeJob(s.jobs.firstWhere((j) => j['id'] == id));
+        device.report(name, 'running', 0.5);
+        await settle();
+      }
+      device.report(name, 'done', 1, {
+        'output_path': result('r$id.png').path,
+        'stats': {'seconds': seconds},
+      });
+      await settle();
+      await s.deleteJob(s.jobs.firstWhere((j) => j['id'] == id));
+    }
+
+    await work(96);
+    expect((await phone()).seconds, closeTo(96, 0.01));
+    expect((await phone()).measured, 'history');
+    await work(1, paused: true); // half of the work says nothing about the whole
+    expect((await phone()).seconds, closeTo(96, 0.01));
+
+    await s.pair(code: 'ABCD2345');
+    device.answer = {'seconds': 6.0, 'basis': 'history'};
+    final plan = await s.plan(photo, 'photo_upscale', {'scale': 2});
+    expect(plan.reasons.first, startsWith('It is faster'));
+    expect(plan.best!.pc, 'aa');
+    expect(device.asked.last.toString(), isNot(contains('grandma')));
+    device.pcProblem = AppException('The PC does not answer.', code: 'PC_UNREACHABLE');
+    final alone = await s.plan(photo, 'photo_upscale', {'scale': 2});
+    expect((alone.best!.pc, alone.others.first.blocked), (null, 'The PC does not answer.'));
+
+    await s.setWhere('aa');
+    await s.store.close();
+    s = newState();
+    await s.start();
+    expect(s.where, 'aa');
+    device.paired = [];
+    await s.store.close();
+    s = newState();
+    await s.start();
+    expect(s.where, AppState.automatic); // the PC is gone
+    await s.store.close();
+  });
+
+  test('a report that comes while the app closes is still noted', () async {
+    var s = newState();
+    await s.start();
+    await s.import('photo');
+    await s.restore(s.media['photo']!.single, 'photo_upscale', {'scale': 2});
+    device.report(device.specs.keys.last, 'interrupted', 0.5);
+    await s.close();
+    s = newState();
+    await s.start();
+    expect(s.jobs.single['status'], 'interrupted');
+    await s.close();
   });
 }

@@ -18,7 +18,7 @@ from starlette.requests import ClientDisconnect
 
 from ai_engine.core.errors import JobError, explain
 
-from .transfers import CHUNK, UploadIn
+from .transfers import CHUNK, PlanIn, UploadIn
 
 log = logging.getLogger("restoreai.bridge")
 PORT = 47653  # the port for finding the PC, and the first choice for the connection
@@ -129,6 +129,11 @@ def create_bridge(pairing, transfers, identity, version):
         await run_in_threadpool(pairing.remove, device["id"])
         await run_in_threadpool(transfers.forget_device, device["id"])
         return {}
+
+    @app.post("/v1/plan")
+    async def plan(request: Request):
+        await phone(request)
+        return await run_in_threadpool(transfers.plan, await parsed(request, PlanIn, 4 << 20))
 
     @app.post("/v1/jobs")
     async def create(request: Request):

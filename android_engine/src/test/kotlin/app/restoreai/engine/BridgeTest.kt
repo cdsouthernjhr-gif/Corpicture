@@ -161,6 +161,16 @@ class BridgeTest {
     }
 
     @Test
+    fun `the PC judges work before it is sent`() {
+        val pc = pair()
+        fun ask(type: String, side: Int) = pc.plan(
+            JSONObject().put("type", type).put("kind", "photo").put("ending", ".jpg").put("size", 1000).put("width", side).put("height", side),
+        )
+        assertTrue(ask("photo_edit", 1000).isNull("problem"))
+        assertEquals("INSUFFICIENT_RAM", ask("photo_upscale", 50_000).getString("code"))
+    }
+
+    @Test
     fun `a paused upload goes on where it stopped`() {
         val pc = pair()
         val file = photo(1200)

@@ -365,3 +365,45 @@ def test_finding_the_pc(pc, monkeypatch):
 @pytest.mark.parametrize("address, ok", [("192.168.1.5", True), ("10.0.2.15", True), ("100.80.1.1", True), ("8.8.8.8", False), ("x", False)])
 def test_only_home_networks(address, ok):
     assert bridge_server.local(address) == ok
+
+
+def ask(phone, job_type, kind="photo", ending=".jpg", size=3_000_000, **facts):
+    params = facts.pop("params", {})
+    status, answer = phone.send("POST", "/v1/plan", {"type": job_type, "kind": kind, "ending": ending, "size": size, "params": params, **facts})
+    assert status == 200, answer
+    return answer
+
+
+def test_the_pc_judges_work_before_it_is_sent(pc, tmp_path):
+    assert Phone(switch_on(pc)["port"]).send("POST", "/v1/plan", {})[0] == 403
+    phone = paired(pc)
+    new = ask(phone, "photo_edit", width=4000, height=3000)
+    assert new["problem"] is None and new["seconds"] is None and new["ram_bytes"] > 3e8 and new["waiting"] == 0  # no measurement, no guess
+    assert new["disk_free_bytes"] > 0 and new["ram_free_bytes"] > 0 and 0 <= new["cpu_percent"] <= 100
+    assert ask(phone, "photo_face", width=800, height=600)["code"] == "MODEL_MISSING"
+    assert ask(phone, "photo_edit", ending=".heic", width=800, height=600)["code"] == "UNSUPPORTED_FILE"
+    assert ask(phone, "photo_upscale", width=20000, height=20000)["code"] == "INSUFFICIENT_RAM"
+    assert ask(phone, "photo_edit", size=2 * 1024**3, width=800, height=600)["code"] == "FILE_TOO_LARGE"
+    assert ask(phone, "video_restore", "video", ".mp4", width=640, height=480, seconds=60.0, frames=1500)["problem"] is None
+    assert ask(phone, "audio_restore", "audio", ".wav", seconds=60.0, params={"noise": "gentle", "hum": -1})["problem"] is None
+
+    data, spec = phone.job(photo(tmp_path / "a.png", 2000, 1500), "photo", "photo_edit")
+    phone.upload(data, spec, 1 << 20)
+    phone.wait(spec["key"], "done")
+    phone.send("POST", f"/v1/jobs/{spec['key']}/received")  # its file is deleted, what was learned stays
+    small, large = (ask(phone, "photo_edit", width=w, height=1000) for w in (1000, 4000))
+    assert small["basis"] == "history" and large["seconds"] == pytest.approx(4 * small["seconds"]) and small["seconds"] > 0
+
+
+def test_first_estimate_comes_from_the_hardware_test():
+    from windows_engine.processing import forecast
+
+    class Nothing:
+        setting = staticmethod(lambda _, default: default)
+        latest = staticmethod(lambda: {"inference": {"selected": "CPU", "results": [
+            {"provider": "CPU", "ok": True, "tiles": [{"tile": 256, "seconds": 0.5}]}]}})
+
+    seconds, basis = forecast.seconds(Nothing, Nothing, "photo_upscale", {"width": 2240, "height": 2240}, {"scale": 2})
+    assert basis == "test" and seconds == pytest.approx(50)
+    assert forecast.seconds(Nothing, Nothing, "photo_colorize", {"width": 800, "height": 600}, {}) == (None, None)
+    assert forecast.seconds(Nothing, Nothing, "video_restore", {"width": 800, "height": 600, "frames": None}, {"scenes": []}) == (None, None)
