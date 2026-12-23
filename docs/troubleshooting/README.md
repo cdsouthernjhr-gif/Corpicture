@@ -36,3 +36,11 @@ Setiap ralat dalam aplikasi menyatakan punca dan cara membaikinya. Log: **Settin
 | Pelayan bukan lagi pelayan yang sama | Data pelayan telah dipasang semula. Putuskan sambungan dan sambung semula dengan kod baharu |
 | Had bulanan habis | Tunggu bulan berikutnya, ubah `minutes_per_month`, atau proses pada peranti anda |
 | Model tiada | Pasang pada pelayan dengan `install` |
+
+## Pemasangan
+
+| Masalah | Semak |
+|---|---|
+| *Windows protected your PC* | Pemasang tidak ditandatangani. *More info → Run anyway* jika anda memuat turunnya daripada repositori anda |
+| Android: *App not installed* atau konflik pakej | Versi lama mempunyai kunci lain. Eksport projek, nyahpasang, kemudian pasang semula. Lihat [kunci Android](../release/README.md) |
+| Kerja terhenti selepas kemas kini | Buka *Jobs* dan tekan *Resume* |
