@@ -407,3 +407,25 @@ def test_first_estimate_comes_from_the_hardware_test():
     assert basis == "test" and seconds == pytest.approx(50)
     assert forecast.seconds(Nothing, Nothing, "photo_colorize", {"width": 800, "height": 600}, {}) == (None, None)
     assert forecast.seconds(Nothing, Nothing, "video_restore", {"width": 800, "height": 600, "frames": None}, {"scenes": []}) == (None, None)
+
+
+def test_a_file_in_use_is_deleted_a_moment_later(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from ai_engine.core.errors import JobError
+    from windows_engine.device_bridge.transfers import _delete
+    file, tries, real = tmp_path / "result.png", [], Path.unlink
+    file.write_bytes(b"x")
+
+    def in_use(path, missing_ok=False):
+        tries.append(path)
+        if len(tries) < 3:
+            raise PermissionError(13, "Access is denied")
+        real(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", in_use)
+    _delete(file)
+    assert len(tries) == 3 and not file.exists()
+    tries.clear()
+    with pytest.raises(JobError, match="open in another program"):
+        _delete(file, patience=0)

@@ -33,6 +33,18 @@ SPARE = 2 * GB
 OPEN = ("uploading", "preparing", "working")
 
 
+def _delete(path, patience=5):
+    """Windows refuses to delete a file while something reads it, such as the last piece on its way or a virus scanner."""
+    ends = time.monotonic() + patience
+    while True:
+        try:
+            return path.unlink(missing_ok=True)
+        except PermissionError:
+            if time.monotonic() > ends:
+                raise JobError(f"{path.name} is open in another program, so it could not be deleted.", "BUSY")
+            time.sleep(0.1)
+
+
 class UploadIn(BaseModel):
     key: str = Field(pattern="^[A-Za-z0-9_-]{8,100}$")  # made by the phone; the same key continues the same work
     name: str = Field(min_length=1, max_length=255)
@@ -385,11 +397,13 @@ class Transfers:
                 job = self.db.one("SELECT * FROM restoration_jobs WHERE id=?", job["id"])
                 out = Path(job["output_path"]) if job["output_path"] else None
                 if out and out.is_relative_to(self.queue.output_dir(row["project_id"])):
-                    out.unlink(missing_ok=True)
+                    _delete(out)
                 self.db.execute("DELETE FROM restoration_jobs WHERE id=?", job["id"])
             if self.db.one("SELECT 1 FROM media_files WHERE id=?", row["media_id"]):
                 self.actions.remove_media(row["media_id"])
         self.db.execute("DELETE FROM projects WHERE id=? AND name=? AND notes='' AND NOT EXISTS (SELECT 1 FROM media_files "
                         "WHERE project_id=projects.id) AND NOT EXISTS (SELECT 1 FROM restoration_jobs WHERE project_id=projects.id)",
                         row["project_id"], f"From {row['device_name']}")
+        for file in list((self.root / str(row["id"])).glob("*")):
+            _delete(file)
         shutil.rmtree(self.root / str(row["id"]), ignore_errors=True)
