@@ -165,8 +165,8 @@ class JobQueue:
     def _run(self, job):
         s = settings_mod.load(self.db)
         task = TASKS[job["type"]]
-        model_path = self.models.path(task.model)
-        if not model_path:
+        model_path = self.models.path(task.model) if task.model else None
+        if task.model and not model_path:
             raise JobError(f"This needs the {self.models.items[task.model]['name']} model. "
                            "Install it, then try again.")
         img = load_image(job["source_path"])
@@ -186,8 +186,9 @@ class JobQueue:
         profile = s.profile
         if profile == "auto":
             profile = self.hardware.latest().get("recommended_profile", "lite")
-        spec = {"parent_pid": os.getpid(), "id": job["id"], "type": job["type"], "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
-                "params": job["params"], "tile": TILES[profile], "model_path": str(model_path),
+        spec = {"parent_pid": os.getpid(), "id": job["id"], "type": job["type"],
+                "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
+                "params": job["params"], "tile": TILES[profile], "model_path": str(model_path) if model_path else None,
                 "threads": s.threads or psutil.cpu_count(logical=False) or 1, "ram_limit": int(s.ram_limit_gb * GB)}
         provider = self._provider(s, task)
         code, result = self._work(job["id"], {**spec, "provider": provider})

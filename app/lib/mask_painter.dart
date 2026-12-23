@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -6,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import 'widgets.dart';
 
+Color hexColor(String hex) => Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+
 /// Lets the user mark damage on a photo. The left button paints, the wheel zooms,
 /// the right button moves the photo.
 class MaskPainter extends StatefulWidget {
@@ -13,7 +16,9 @@ class MaskPainter extends StatefulWidget {
     super.key,
     required this.path,
     required this.size,
-    required this.marks,
+    required this.strokes,
+    this.suggestion,
+    this.color,
     required this.brush,
     required this.erase,
     required this.enabled,
@@ -21,7 +26,9 @@ class MaskPainter extends StatefulWidget {
   });
   final String path;
   final Size size; // of the photo, in pixels
-  final DamageMarks marks;
+  final List<Stroke> strokes;
+  final Uint8List? suggestion;
+  final String? color; // null paints damage in red
   final double brush;
   final bool erase, enabled;
   final VoidCallback onChanged;
@@ -57,7 +64,7 @@ class _MaskPainterState extends State<MaskPainter> {
   }
 
   Future<void> _decode() async {
-    final bytes = widget.marks.suggestion;
+    final bytes = widget.suggestion;
     if (identical(bytes, _decoded)) return;
     _decoded = bytes;
     ui.Image? image;
@@ -113,8 +120,8 @@ class _MaskPainterState extends State<MaskPainter> {
             if (!widget.enabled || e.buttons != kPrimaryButton) return;
             setState(() {
               cursor = e.localPosition;
-              current = Stroke(widget.brush, widget.erase, toPhoto(e.localPosition));
-              widget.marks.strokes.add(current!);
+              current = Stroke(widget.brush, widget.erase, toPhoto(e.localPosition), color: widget.color);
+              widget.strokes.add(current!);
             });
           },
           onPointerMove: (e) => setState(() {
@@ -138,7 +145,7 @@ class _MaskPainterState extends State<MaskPainter> {
                 Positioned.fromRect(rect: origin & (widget.size * scale), child: PhotoView(widget.path)),
                 CustomPaint(
                   painter: _MarksPainter(
-                    strokes: widget.marks.strokes,
+                    strokes: widget.strokes,
                     suggestion: suggestion,
                     size: widget.size,
                     origin: origin,
@@ -191,7 +198,7 @@ class _MarksPainter extends CustomPainter {
     }
     for (final s in strokes) {
       final paint = Paint()
-        ..color = const Color(0xFFFF2828)
+        ..color = s.color == null ? const Color(0xFFFF2828) : hexColor(s.color!)
         ..blendMode = s.erase ? BlendMode.clear : BlendMode.srcOver
         ..strokeWidth = s.width
         ..strokeCap = StrokeCap.round

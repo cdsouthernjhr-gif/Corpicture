@@ -180,6 +180,7 @@ class ProjectsPage extends StatelessWidget {
                           for (final (label, page) in [
                             ('Restore', restorePage),
                             ('Color', colorizePage),
+                            ('Faces', facePage),
                             ('Upscale', upscalePage),
                           ])
                             TextButton(

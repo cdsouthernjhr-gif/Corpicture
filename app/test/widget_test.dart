@@ -1,3 +1,5 @@
+import 'package:restoreai_studio/widgets.dart';
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +59,16 @@ class FakeApi implements Api {
           {'id': 1, 'path': 'missing.png', 'width': 800, 'height': 600},
         ],
       },
+      '/media/1/faces' => <Json>[
+        {
+          'box': [100.0, 100.0, 200.0, 200.0],
+          'small': false,
+        },
+        {
+          'box': [600.0, 100.0, 30.0, 30.0],
+          'small': true,
+        },
+      ],
       '/models' || '/models/lama-opencv/install' => <Json>[
         {
           'id': 'lama-opencv',
@@ -114,6 +126,7 @@ void main() {
     for (final page in [
       'Photo Restoration',
       'Photo Colorization',
+      'Face Restoration',
       'Photo Upscaling',
       'AI Model Manager',
       'Processing Queue',
@@ -207,5 +220,60 @@ void main() {
     await tester.tap(find.text('Download 93 MB').last);
     await tester.pumpAndSettle();
     expect(api.calls, contains('POST /models/lama-opencv/install'));
+  });
+
+  testWidgets('only clear faces are selected at first, and clicking changes that', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(facePage);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Faces selected: 1 of 2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('face-1')));
+    await tester.pump();
+    expect(find.textContaining('another person'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('face-0')));
+    await tester.pump();
+    await tester.tap(find.text('Restore faces'));
+    await tester.pump();
+    final body = api.lastBody! as Json;
+    expect(body['type'], 'photo_face');
+    expect((body['params'] as Json)['faces'], [1]);
+  });
+
+  testWidgets('a chosen color is painted and sent', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(colorizePage);
+    await tester.pump();
+    await tester.tap(find.text('By hand'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('#3058b0')));
+    await tester.pump();
+    await tester.dragFrom(tester.getCenter(find.byType(MaskPainter)), const Offset(50, 0));
+    await tester.pump();
+    final button = find.text('Apply colors');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    final body = api.lastBody! as Json;
+    expect(body['type'], 'photo_tint');
+    expect((((body['params'] as Json)['strokes'] as List).single as Json)['color'], '#3058b0');
+  });
+
+  testWidgets('the before and after line follows the mouse', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CompareView(before: 'a.png', after: 'b.png'),
+      ),
+    );
+    double line() => tester.getTopLeft(find.byKey(const ValueKey('compare-line'))).dx;
+    final start = line();
+    final width = tester.getSize(find.byType(CompareView)).width;
+    await tester.dragFrom(Offset(width / 2, 200), Offset(-width / 4, 0));
+    await tester.pump();
+    expect(line(), closeTo(start - width / 4, 3));
+    await tester.tapAt(Offset(width * 0.9, 200));
+    await tester.pump();
+    expect(line(), closeTo(width * 0.9, 3));
   });
 }

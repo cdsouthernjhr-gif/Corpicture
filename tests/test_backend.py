@@ -402,3 +402,84 @@ def test_real_models_install_and_restore(api, tmp_path):
     job = wait(api, jid, "done", "failed")
     assert job["status"] == "done", job
     assert Image.open(job["output_path"]).size == (700, 600) and job["stats"]["peak_ram_mb"] < 2500, job
+
+
+# --- faces and colour by hand ---
+
+class Dark:
+    """Stands in for GFPGAN in tests of the surrounding code."""
+
+    def run(self, _, x):
+        assert x["input"].shape == (1, 3, 512, 512)
+        return [np.full((1, 3, 512, 512), -1, np.float32)]
+
+
+@pytest.mark.parametrize("scale", [0.5, 1, 6])
+def test_face_change_stays_at_the_face(scale):
+    from restoreai import faces
+    points = (faces.TEMPLATE / 4 + 60) * scale
+    rgb = np.full((int(300 * scale), int(260 * scale), 3), 200, np.uint8)
+    faces.restore_face(Dark(), rgb, points, 1.0)
+    x, y = points[2].astype(int)
+    assert rgb[y, x].max() < 5
+    outside = rgb.copy()
+    outside[int(60 * scale):int(188 * scale), int(60 * scale):int(188 * scale)] = 200
+    assert (outside == 200).all()
+
+
+def test_face_at_the_photo_edge():
+    from restoreai import faces
+    rgb = np.full((100, 100, 3), 200, np.uint8)
+    faces.restore_face(Dark(), rgb, faces.TEMPLATE / 4 - 50, 1.0)
+    assert rgb[5, 5].max() < 100 and rgb[95, 95].min() == 200
+
+
+def test_no_face_is_explained(api, tmp_path):
+    _, media = add_photo(api, photo(tmp_path / "a.png"))
+    assert api.get(f"/media/{media['id']}/faces").json() == []
+
+
+def test_tint_changes_colour_but_not_light(api, tmp_path):
+    import cv2
+    gray = np.repeat(np.tile(np.linspace(30, 220, 200, dtype=np.uint8), (150, 1))[..., None], 3, axis=2)
+    Image.fromarray(gray).save(tmp_path / "g.png")
+    _, media = add_photo(api, tmp_path / "g.png")
+    body = {"media_id": media["id"], "type": "photo_tint", "params": {"strokes": []}}
+    assert "painted" in wait(api, api.post("/jobs", json=body).json()["id"], "failed")["error"]
+    body["params"]["strokes"] = [{"points": [20, 75, 180, 75], "width": 40, "color": "#c03020"},
+                                 {"points": [150, 75, 180, 75], "width": 60, "erase": True}]
+    job = wait(api, api.post("/jobs", json=body).json()["id"], "done", "failed")
+    assert job["status"] == "done", job
+    out = np.asarray(Image.open(job["output_path"]))
+    assert out[75, 90, 0] > out[75, 90, 2] + 40  # red
+    assert np.array_equal(out[:40], gray[:40]) and np.array_equal(out[75, 165:], gray[75, 165:])
+    light = [cv2.cvtColor(a, cv2.COLOR_RGB2LAB)[..., 0].astype(int) for a in (out, gray)]
+    assert np.abs(light[0] - light[1]).max() <= 4
+
+
+@pytest.mark.skipif("RESTOREAI_TEST_DOWNLOADS" not in __import__("os").environ, reason="downloads 340 MB")
+def test_real_face_model(api, tmp_path):
+    """The photo is the public domain NASA portrait that comes with scikit-image."""
+    import cv2
+    data = pytest.importorskip("skimage.data")
+    clean = Image.fromarray(data.astronaut()).convert("L")
+    clean.resize((171, 171), Image.LANCZOS).resize((512, 512), Image.BICUBIC).save(tmp_path / "p.png")
+    api.post("/models/gfpgan-1.4/install")
+    assert wait_download(api, "gfpgan-1.4")["installed"], model_state(api, "gfpgan-1.4")
+    _, media = add_photo(api, tmp_path / "p.png")
+    face, = api.get(f"/media/{media['id']}/faces").json()
+    assert not face["small"]
+    jid = api.post("/jobs", json={"media_id": media["id"], "type": "photo_face"}).json()["id"]
+    job = wait(api, jid, "done", "failed")
+    assert job["status"] == "done" and job["stats"]["peak_ram_mb"] < 2000, job
+    out, before = np.asarray(Image.open(job["output_path"])).astype(int), np.asarray(Image.open(tmp_path / "p.png"))
+    assert np.ptp(out, axis=2).max() == 0  # still black and white
+    x, y, w, h = (int(v) for v in face["box"])
+    s = np.s_[y:y + h, x:x + w]
+
+    def fine_detail(a):  # without the large edges around the face
+        a = a.astype(np.float32)
+        return (a - cv2.GaussianBlur(a, (0, 0), 1.5))[h // 4:-h // 4, w // 5:-w // 5].std()
+
+    assert fine_detail(out[s][..., 0]) > fine_detail(before[s]) * 1.3
+    assert np.array_equal(out[400:, :, 0], before[400:])

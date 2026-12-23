@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import hardware, repair
+from . import faces, hardware, repair
 from . import settings as settings_mod
 from .db import Database, now
 from .imaging import JobError, load_image
@@ -63,12 +63,27 @@ class ColorizeParams(BaseModel):
     warmth: float = Field(0, ge=-1, le=1)
 
 
-PARAMS = {"photo_upscale": UpscaleParams, "photo_repair": RepairParams, "photo_colorize": ColorizeParams}
+class FaceParams(BaseModel):
+    strength: float = Field(0.8, ge=0, le=1)
+    faces: list[int] | None = Field(None, max_length=200)  # positions in the /faces answer; None: all but small ones
+
+
+class ColorStroke(Stroke):
+    color: str = Field("#000000", pattern="^#[0-9a-f]{6}$")
+
+
+class TintParams(BaseModel):
+    strength: float = Field(1, ge=0, le=1)
+    strokes: list[ColorStroke] = Field([], max_length=2000)
+
+
+PARAMS = {"photo_upscale": UpscaleParams, "photo_repair": RepairParams, "photo_colorize": ColorizeParams,
+          "photo_face": FaceParams, "photo_tint": TintParams}
 
 
 class JobIn(BaseModel):
     media_id: int
-    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize)$")
+    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize|photo_face|photo_tint)$")
     params: dict = {}
 
 
@@ -299,6 +314,14 @@ def create_app(data, token, scan_on_start=True):
         im.save(buf, "PNG")
         return {"png": base64.b64encode(buf.getvalue()).decode(), "marked": round(float((mask > 0).mean()), 4)}
 
+    @app.get("/media/{mid}/faces", dependencies=auth)
+    def find_faces(mid: int):
+        media = found(db.one("SELECT * FROM media_files WHERE id=?", mid), "photo")
+        try:
+            return faces.detect(load_image(media["path"]))
+        except JobError as e:
+            raise HTTPException(400, str(e))
+
     # jobs
     @app.get("/jobs", dependencies=auth)
     def list_jobs():
@@ -311,7 +334,7 @@ def create_app(data, token, scan_on_start=True):
             params = PARAMS[body.type](**body.params).model_dump()
         except ValidationError as e:
             raise RequestValidationError(e.errors(include_context=False, include_url=False))
-        remembered = {k: v for k, v in params.items() if k != "strokes"}
+        remembered = {k: v for k, v in params.items() if k not in ("strokes", "faces")}
         db.execute("INSERT INTO restoration_settings (project_id, job_type, params) VALUES (?,?,?) "
                    "ON CONFLICT(project_id, job_type) DO UPDATE SET params=excluded.params",
                    media["project_id"], body.type, json.dumps(remembered))

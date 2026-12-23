@@ -9,11 +9,32 @@ import os
 import sys
 import time
 
+from .inference_probe import DML
+
 EXIT_PROVIDER = 3  # the GPU could not run the model; the backend retries on the CPU
 
 
 def send(**message):
     print(json.dumps(message), flush=True)
+
+
+def open_session(job, task):
+    import onnxruntime as ort
+
+    opts = ort.SessionOptions()
+    opts.log_severity_level = 3
+    if job["provider"] == DML:
+        opts.enable_mem_pattern = False
+        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    else:
+        opts.intra_op_num_threads = job["threads"]
+    if task.low_memory:
+        opts.enable_cpu_mem_arena = False
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+    session = ort.InferenceSession(job["model_path"], opts, providers=[job["provider"]])
+    if job["provider"] not in session.get_providers():
+        raise RuntimeError(f"{job['provider']} is not available")
+    return session
 
 
 def main():
@@ -23,32 +44,19 @@ def main():
 
     from . import parent
     from .imaging import JobError
-    from .inference_probe import DML
     from .tasks import TASKS
 
     parent.watch(job["parent_pid"], lambda: os._exit(4))
     proc = psutil.Process()
     try:
         task = TASKS[job["type"]]
-        try:
-            import onnxruntime as ort
-
-            opts = ort.SessionOptions()
-            opts.log_severity_level = 3
-            if job["provider"] == DML:
-                opts.enable_mem_pattern = False
-                opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-            else:
-                opts.intra_op_num_threads = job["threads"]
-            if task.low_memory:
-                opts.enable_cpu_mem_arena = False
-                opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
-            session = ort.InferenceSession(job["model_path"], opts, providers=[job["provider"]])
-            if job["provider"] not in session.get_providers():
-                raise RuntimeError(f"{job['provider']} is not available")
-        except Exception as e:
-            send(error=f"Cannot start the AI model: {e}")
-            return EXIT_PROVIDER
+        session = None
+        if task.model:
+            try:
+                session = open_session(job, task)
+            except Exception as e:
+                send(error=f"Cannot start the AI model: {e}")
+                return EXIT_PROVIDER
 
         def check():
             used = proc.memory_info().rss

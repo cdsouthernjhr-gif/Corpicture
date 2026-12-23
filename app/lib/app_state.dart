@@ -11,13 +11,14 @@ typedef Json = Map<String, dynamic>;
 List<Json> _list(dynamic v) => (v as List).cast<Json>();
 
 /// Positions in the menu, for buttons that open a tool.
-const restorePage = 1, colorizePage = 2, upscalePage = 4;
+const restorePage = 1, colorizePage = 2, facePage = 3, upscalePage = 4;
 
 /// One brush stroke in photo pixels. The backend draws the same strokes.
 class Stroke {
-  Stroke(this.width, this.erase, Offset start) : points = [start];
+  Stroke(this.width, this.erase, Offset start, {this.color}) : points = [start];
   final double width;
   final bool erase;
+  final String? color; // #rrggbb, only when recoloring
   final List<Offset> points;
 
   Json toJson() => {
@@ -26,6 +27,7 @@ class Stroke {
     ],
     'width': width,
     'erase': erase,
+    'color': ?color,
   };
 }
 
@@ -35,6 +37,7 @@ class DamageMarks {
   bool auto = false;
   double sensitivity = 0.5;
   Uint8List? suggestion;
+  final colorStrokes = <Stroke>[];
 
   bool get isEmpty => !auto && strokes.every((s) => s.erase);
   Json toJson() => {
@@ -57,6 +60,7 @@ class AppState extends ChangeNotifier {
   Json? project;
   int? mediaId;
   final _marks = <int, DamageMarks>{};
+  bool recolor = false; // the colorization page shows the manual tool
   Timer? _timer;
   bool _disposed = false;
 
@@ -168,6 +172,8 @@ class AppState extends ChangeNotifier {
     }
     _changed();
   }
+
+  Future<List<Json>> findFaces(int id) async => _list(await api!.send('GET', '/media/$id/faces'));
 
   void marksChanged() => _changed();
 

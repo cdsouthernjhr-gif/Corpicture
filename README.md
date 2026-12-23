@@ -12,7 +12,8 @@ Aplikasi Windows untuk memulihkan media lama dengan AI. Semua pemprosesan berlak
 | Warnakan foto hitam putih (DDColor) | Berfungsi selepas model 135 MB dimuat turun; warna ialah anggaran |
 | Projek, baris gilir, batal, sambung semula | Berfungsi |
 | Pemeriksaan perkakasan, CPU/Intel GPU automatik | Berfungsi; Intel GPU belum diuji pada perkakasan sebenar |
-| Pemulihan wajah | Phase 2, belum dibina |
+| Pemulihan wajah (GFPGAN) | Berfungsi selepas model 340 MB dimuat turun; wajah yang sangat kabur boleh menjadi orang lain |
+| Tukar warna kawasan dengan berus | Berfungsi |
 | Video, babak, bingkai | Phase 3 |
 | Audio | Phase 4 |
 | Cloud pilihan | Phase 5 |

@@ -23,6 +23,8 @@ String shortTime(num seconds) => seconds < 90 ? '${seconds.round()} s' : '${(sec
 String jobTitle(Json job) => switch (job['type']) {
   'photo_repair' => 'Repair damage',
   'photo_colorize' => 'Add color',
+  'photo_tint' => 'Change colors',
+  'photo_face' => 'Restore faces',
   _ => job['params']['scale'] == 1 ? 'Clean' : 'Upscale ${job['params']['scale']}x',
 };
 
@@ -323,6 +325,7 @@ class _CompareViewState extends State<CompareView> {
       void move(Offset p) => setState(() => split = (p.dx / box.maxWidth).clamp(0.0, 1.0));
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (d) => move(d.localPosition),
         onHorizontalDragUpdate: (d) => move(d.localPosition),
         onTapDown: (d) => move(d.localPosition),
         child: Stack(
@@ -331,6 +334,7 @@ class _CompareViewState extends State<CompareView> {
             PhotoView(widget.after),
             ClipRect(clipper: _Left(split), child: PhotoView(widget.before)),
             Positioned(
+              key: const ValueKey('compare-line'),
               left: x - 1,
               top: 0,
               bottom: 0,

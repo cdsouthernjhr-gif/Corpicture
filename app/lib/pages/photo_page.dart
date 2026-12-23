@@ -2,6 +2,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
+import '../face_picker.dart';
 import '../mask_painter.dart';
 import '../widgets.dart';
 
@@ -22,11 +23,36 @@ enum PhotoTool {
     'Photo Colorization',
     'Add estimated colors to a black-and-white photo. Your original file is never changed.',
   ),
+  faces(
+    'Face Restoration',
+    'Sharpen blurred faces. The AI rebuilds them, so compare carefully. Your original file is never changed.',
+  ),
   upscale('Photo Upscaling', 'Make a small photo larger and sharper. Your original file is never changed.');
 
   const PhotoTool(this.title, this.intro);
   final String title, intro;
 }
+
+/// Common colors of skin, hair, clothes and nature. Mid-tones, because the photo keeps its own light.
+const _swatches = [
+  ('Light skin', '#dcac8c'),
+  ('Tan skin', '#b98058'),
+  ('Dark skin', '#80533a'),
+  ('Lips', '#b8605c'),
+  ('Brown', '#7a5230'),
+  ('Blond', '#c8a466'),
+  ('Red', '#c03028'),
+  ('Orange', '#d97a28'),
+  ('Yellow', '#dcc04a'),
+  ('Green', '#4c8a44'),
+  ('Teal', '#2f8a88'),
+  ('Sky blue', '#7fb2dc'),
+  ('Blue', '#3058b0'),
+  ('Navy', '#2a3a68'),
+  ('Purple', '#7a4c9c'),
+  ('Pink', '#dc8aa8'),
+  ('Gray', '#808080'),
+];
 
 /// One page for all photo tools: the photo on the left, the tool's options on the right.
 class PhotoPage extends StatefulWidget {
@@ -45,11 +71,45 @@ class _PhotoPageState extends State<PhotoPage> {
   bool erase = false, marking = false, finding = false;
 
   AppState get s => widget.state;
+  // Face restoration
+  List<Json>? faces;
+  final chosen = <int>{};
+  String? faceError;
+  double faceStrength = 0.8;
+
+  // Changing colors by hand
+  String color = _swatches.first.$2;
+  double tintStrength = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.tool == PhotoTool.faces && s.media != null) _findFaces();
+  }
+
+  Future<void> _findFaces() async {
+    try {
+      final found = await s.findFaces(s.mediaId!);
+      if (!mounted) return;
+      setState(() {
+        faces = found;
+        chosen.addAll([
+          for (final (i, f) in found.indexed)
+            if (f['small'] != true) i,
+        ]);
+      });
+    } catch (e) {
+      if (mounted) setState(() => faceError = '$e');
+    }
+  }
+
+  bool get tinting => widget.tool == PhotoTool.colorize && s.recolor;
   bool get repairing => widget.tool == PhotoTool.restore && !clean;
 
   bool _mine(Json j) => switch (widget.tool) {
     PhotoTool.restore => j['type'] == 'photo_repair' || (j['type'] == 'photo_upscale' && j['params']['scale'] == 1),
-    PhotoTool.colorize => j['type'] == 'photo_colorize',
+    PhotoTool.colorize => j['type'] == (s.recolor ? 'photo_tint' : 'photo_colorize'),
+    PhotoTool.faces => j['type'] == 'photo_face',
     PhotoTool.upscale => j['type'] == 'photo_upscale' && j['params']['scale'] != 1,
   };
 
@@ -89,7 +149,8 @@ class _PhotoPageState extends State<PhotoPage> {
     final showResult = done != null && !marking;
     final model = switch (widget.tool) {
       PhotoTool.restore when repairing => s.modelById('lama-opencv'),
-      PhotoTool.colorize => s.modelById('ddcolor-tiny-fp16'),
+      PhotoTool.faces => s.modelById('gfpgan-1.4'),
+      PhotoTool.colorize when !tinting => s.modelById('ddcolor-tiny-fp16'),
       _ => null,
     };
     final muted = TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant);
@@ -110,11 +171,31 @@ class _PhotoPageState extends State<PhotoPage> {
                   ? MaskPainter(
                       path: path,
                       size: Size(width.toDouble(), height.toDouble()),
-                      marks: marks,
+                      strokes: marks.strokes,
+                      suggestion: marks.suggestion,
                       brush: brush,
                       erase: erase,
                       enabled: !waiting,
                       onChanged: s.marksChanged,
+                    )
+                  : tinting
+                  ? MaskPainter(
+                      path: path,
+                      size: Size(width.toDouble(), height.toDouble()),
+                      strokes: marks.colorStrokes,
+                      color: color,
+                      brush: brush,
+                      erase: erase,
+                      enabled: !waiting,
+                      onChanged: s.marksChanged,
+                    )
+                  : widget.tool == PhotoTool.faces
+                  ? FacePicker(
+                      path: path,
+                      size: Size(width.toDouble(), height.toDouble()),
+                      faces: faces ?? const [],
+                      chosen: chosen,
+                      onTap: (i) => setState(() => chosen.contains(i) ? chosen.remove(i) : chosen.add(i)),
                     )
                   : PhotoView(path),
             ),
@@ -141,6 +222,21 @@ class _PhotoPageState extends State<PhotoPage> {
                   ),
                   const SizedBox(height: 16),
                 ],
+                if (widget.tool == PhotoTool.colorize) ...[
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('AI color')),
+                      ButtonSegment(value: true, label: Text('By hand')),
+                    ],
+                    selected: {s.recolor},
+                    onSelectionChanged: (v) {
+                      marking = false;
+                      s.recolor = v.first;
+                      s.marksChanged();
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 if (model != null && model['installed'] != true) ...[
                   Text('This tool needs the ${model['name']} model. It is downloaded once.'),
                   const SizedBox(height: 12),
@@ -149,11 +245,23 @@ class _PhotoPageState extends State<PhotoPage> {
                   ...switch (widget.tool) {
                     PhotoTool.restore when repairing => _repair(media, marks, waiting, showResult, muted),
                     PhotoTool.restore => _clean(waiting, muted),
+                    PhotoTool.faces => _faces(waiting, showResult, muted),
+                    PhotoTool.colorize when tinting => _tint(width, marks, waiting, showResult, muted),
                     PhotoTool.colorize => _colorize(waiting, muted),
                     PhotoTool.upscale => _upscale(width, height, waiting, muted),
                   },
                 const SizedBox(height: 20),
                 if (showResult) ...[
+                  if (done['type'] == 'photo_colorize') ...[
+                    OutlinedButton(
+                      onPressed: () {
+                        s.recolor = true;
+                        attempt(context, () => s.addPhoto(done['output_path'] as String));
+                      },
+                      child: const Text('Correct colors by hand'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   OutlinedButton(
                     onPressed: () => attempt(context, () => s.addPhoto(done['output_path'] as String)),
                     child: const Text('Continue with this result'),
@@ -247,6 +355,141 @@ class _PhotoPageState extends State<PhotoPage> {
       FilledButton(
         onPressed: marks.isEmpty || waiting || finding ? null : () => _start('photo_repair', marks.toJson()),
         child: const Text('Repair marked areas'),
+      ),
+    ];
+  }
+
+  List<Widget> _faces(bool waiting, bool showResult, TextStyle muted) {
+    if (faceError != null) return [SelectableText(faceError!)];
+    final found = faces;
+    if (found == null) return const [Text('Looking for faces…'), SizedBox(height: 10), LinearProgressIndicator()];
+    if (found.isEmpty) return const [Text('No face was found in this photo.')];
+    final small = [
+      for (final i in chosen)
+        if (found[i]['small'] == true) i,
+    ].length;
+    return [
+      if (showResult) ...[
+        OutlinedButton(onPressed: () => setState(() => marking = true), child: const Text('Change the selected faces')),
+        const SizedBox(height: 12),
+      ] else ...[
+        Text('Faces selected: ${chosen.length} of ${found.length}. Click a face to select or skip it.'),
+        const SizedBox(height: 14),
+        Text('Strength: ${(faceStrength * 100).round()}%'),
+        Slider(value: faceStrength, min: 0.1, divisions: 9, onChanged: (v) => setState(() => faceStrength = v)),
+        if (small > 0)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text(
+              'A very small face is selected. The AI has to invent most of it, so it can become another person.',
+              style: TextStyle(color: Color(0xFFFFC46B)),
+            ),
+          ),
+        FilledButton(
+          onPressed: chosen.isEmpty || waiting
+              ? null
+              : () => _start('photo_face', {'strength': faceStrength, 'faces': chosen.toList()..sort()}),
+          child: const Text('Restore faces'),
+        ),
+        const SizedBox(height: 14),
+      ],
+      Text(
+        'The AI rebuilds each face. If the photo is very blurred, the result can look like someone else. Keep the original.',
+        style: muted,
+      ),
+    ];
+  }
+
+  List<Widget> _tint(int width, DamageMarks marks, bool waiting, bool showResult, TextStyle muted) {
+    if (showResult) {
+      return [
+        OutlinedButton(onPressed: () => setState(() => marking = true), child: const Text('Change the painted areas')),
+      ];
+    }
+    final strokes = marks.colorStrokes;
+    return [
+      Text('Choose a color and paint over an area. Light and shadow stay the same.', style: muted),
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (name, hex) in _swatches)
+            Tooltip(
+              message: name,
+              child: InkWell(
+                key: ValueKey(hex),
+                customBorder: const CircleBorder(),
+                onTap: () => setState(() {
+                  color = hex;
+                  erase = false;
+                }),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: hexColor(hex),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: hex == color && !erase ? Colors.white : Colors.white24,
+                      width: hex == color && !erase ? 3 : 1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, icon: Icon(Icons.brush_outlined), label: Text('Paint')),
+          ButtonSegment(value: true, icon: Icon(Icons.auto_fix_normal_outlined), label: Text('Erase')),
+        ],
+        selected: {erase},
+        onSelectionChanged: (v) => setState(() => erase = v.first),
+      ),
+      const SizedBox(height: 10),
+      Text('Brush size: ${brush.round()} px'),
+      Slider(
+        value: brush,
+        min: 2,
+        max: (width / 5).clamp(40, 1000).toDouble(),
+        onChanged: (v) => setState(() => brush = v),
+      ),
+      Text('Color strength: ${(tintStrength * 100).round()}%'),
+      Slider(value: tintStrength, min: 0.1, divisions: 9, onChanged: (v) => setState(() => tintStrength = v)),
+      Row(
+        children: [
+          TextButton(
+            onPressed: strokes.isEmpty || waiting
+                ? null
+                : () {
+                    strokes.removeLast();
+                    s.marksChanged();
+                  },
+            child: const Text('Undo'),
+          ),
+          TextButton(
+            onPressed: strokes.isEmpty || waiting
+                ? null
+                : () {
+                    strokes.clear();
+                    s.marksChanged();
+                  },
+            child: const Text('Clear all'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      FilledButton(
+        onPressed: strokes.every((x) => x.erase) || waiting
+            ? null
+            : () => _start('photo_tint', {
+                'strength': tintStrength,
+                'strokes': [for (final x in strokes) x.toJson()],
+              }),
+        child: const Text('Apply colors'),
       ),
     ];
   }

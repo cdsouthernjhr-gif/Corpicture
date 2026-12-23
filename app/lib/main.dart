@@ -57,7 +57,7 @@ const _pages = <(IconData, String, int?)>[
   (Icons.space_dashboard_outlined, 'Dashboard', null),
   (Icons.auto_fix_high_outlined, 'Photo Restoration', null),
   (Icons.palette_outlined, 'Photo Colorization', null),
-  (Icons.face_outlined, 'Face Restoration', 2),
+  (Icons.face_outlined, 'Face Restoration', null),
   (Icons.photo_size_select_large_outlined, 'Photo Upscaling', null),
   (Icons.movie_outlined, 'Video Restoration', 3),
   (Icons.view_timeline_outlined, 'Scene Editor', 3),
@@ -145,6 +145,7 @@ class Shell extends StatelessWidget {
             child: switch (_pages[state.page].$2) {
               'Photo Restoration' => PhotoPage(state, PhotoTool.restore, key: ValueKey(('restore', state.mediaId))),
               'Photo Colorization' => PhotoPage(state, PhotoTool.colorize, key: ValueKey(('color', state.mediaId))),
+              'Face Restoration' => PhotoPage(state, PhotoTool.faces, key: ValueKey(('faces', state.mediaId))),
               'Photo Upscaling' => PhotoPage(state, PhotoTool.upscale, key: ValueKey(('upscale', state.mediaId))),
               'AI Model Manager' => ModelsPage(state),
               'Processing Queue' => QueuePage(state),

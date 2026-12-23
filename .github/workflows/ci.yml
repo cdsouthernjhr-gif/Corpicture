@@ -25,7 +25,7 @@ jobs:
         env:
           RESTOREAI_TEST_DOWNLOADS: '1'  # also test installing and running LaMa and DDColor
         run: |
-          .venv\Scripts\python -m pip install -q pytest httpx
+          .venv\Scripts\python -m pip install -q pytest httpx scikit-image
           .venv\Scripts\python -m pytest -v tests --durations=5 -o faulthandler_timeout=100
   app:
     runs-on: windows-latest
