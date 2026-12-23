@@ -325,3 +325,18 @@ def test_real_color_on_video(api, tmp_path):  # noqa: F811
     # The mean colour does not jump, also not between two parts (frame 60).
     jumps = [np.abs(a.mean((0, 1)) - b.mean((0, 1))).max() for a, b in zip(lab, lab[1:])]
     assert max(jumps) < 1.5, jumps
+
+
+def test_projects_of_the_version_without_video_are_kept(tmp_path):
+    import sqlite3
+    from restoreai import db as db_mod
+    con = sqlite3.connect(tmp_path / "old.db")
+    con.executescript(db_mod.SCHEMA + "PRAGMA user_version=1;"
+                      "INSERT INTO projects VALUES (1,'Family','','2026','2026');"
+                      "INSERT INTO media_files VALUES (1,1,'a.png','photo',5,10,10,'2026');")
+    con.close()
+    for _ in range(2):  # also when opened again
+        db = db_mod.Database(tmp_path / "old.db")
+        assert db.one("SELECT name FROM projects")["name"] == "Family"
+        assert db.one("SELECT * FROM media_files")["frame_of"] is None
+        db.close()

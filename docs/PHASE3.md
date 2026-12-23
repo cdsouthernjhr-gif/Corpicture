@@ -35,6 +35,8 @@ CPU pelayan 4 thread, bukan PC sasaran. Klip sebenar dirosakkan secara buatan.
 
 Pada kelajuan itu, seminit video 24 fps mengambil kira-kira 77 minit dengan "Rebuild detail". Butang Preview mengukur masa sebenar pada PC pengguna.
 
+Video 10 minit (480×360, 15,000 bingkai) dengan penapis biasa: 61 saat, puncak RAM 56 MB.
+
 ## Had
 
 - Pudar beransur (fade/dissolve) antara babak tidak dikesan sebagai potongan. Pecahkan babak secara manual.
