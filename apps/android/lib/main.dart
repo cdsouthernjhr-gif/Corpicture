@@ -136,6 +136,8 @@ class _ShellState extends State<Shell> {
               ),
               body: body,
               bottomNavigationBar: NavigationBar(
+                // Devices and Settings are not in this bar.
+                indicatorColor: page < 5 ? null : Colors.transparent,
                 selectedIndex: page < 5 ? page : 0,
                 onDestinationSelected: go,
                 destinations: [

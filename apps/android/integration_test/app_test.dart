@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:restoreai_android/main.dart';
 import 'package:shared_core/shared_core.dart';
 
@@ -49,6 +50,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('photo.png'), findsOneWidget);
     expect(find.text('tone.wav'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widgetList<RawImage>(find.byType(RawImage)).any((i) => i.image != null), true, reason: 'photo shown');
     await s.deleteProject(id);
     expect(File(m['path'] as String).existsSync(), false);
     await s.store.close();

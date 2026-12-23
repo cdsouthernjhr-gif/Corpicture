@@ -5,7 +5,7 @@
 | Phase | Kandungan | Status |
 |---|---|---|
 | 0 | Audit | IMPLEMENTED; audit PC sebenar menunggu laporan anda |
-| 1 | Asas dan aplikasi Android | @P1@ |
+| 1 | Asas dan aplikasi Android | VERIFIED dalam CI Windows dan emulator Android 14 |
 | 2 | Enjin AI Windows | VERIFIED dalam CI Windows |
 | 3 | Foto Windows | VERIFIED dalam CI Windows |
 | 4 | Video Windows | VERIFIED dalam CI Windows |
@@ -20,7 +20,7 @@
 
 | Modul | Status | Diuji di mana |
 |---|---|---|
-| Projek, import, eksport, sandaran | VERIFIED | Windows CI, @AND@ |
+| Projek, import, eksport, sandaran | VERIFIED | Windows CI, emulator Android 14 |
 | Pengurus model: muat turun, jeda, sambung, semak, padam | VERIFIED | Windows CI, dengan muat turun sebenar LaMa dan DDColor |
 | Pembesaran foto dan saiz sasaran | VERIFIED | Windows CI |
 | Pembaikan calar (LaMa), warna (DDColor) | VERIFIED | Windows CI |
@@ -28,7 +28,7 @@
 | Editor foto | VERIFIED | Windows CI; dipandu dengan tetikus pada Linux |
 | Video: penapis, babak, bingkai, eksport H.264/H.265 | VERIFIED | Windows CI |
 | Intel GPU (DirectML) | IMPLEMENTED | Belum pernah pada Intel GPU sebenar |
-| Android: projek, media, fakta peranti | @AND1@ | @AND2@ |
+| Android: projek, media, fakta peranti | VERIFIED | Emulator Android 14 (x86_64). Pemilih fail sistem dan telefon sebenar belum diuji |
 | Mod Windows Connected, Cloud | NOT STARTED | – |
 
 ## Syarat siap bagi phase seterusnya
