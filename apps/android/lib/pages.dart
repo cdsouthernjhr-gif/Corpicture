@@ -659,7 +659,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('RestoreAI Studio for Android 0.6.0'),
+              const Text(writtenBy),
               TextButton(
                 onPressed: () => showLicensePage(context: context),
                 child: const Text('Licenses'),

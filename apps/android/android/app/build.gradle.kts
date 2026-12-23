@@ -10,6 +10,10 @@ plugins {
 val engine = rootProject.file("../../../android_engine")
 val runtime = Properties().apply { engine.resolve("gradle.properties").inputStream().use(::load) }.getProperty("onnxruntime")!!
 
+// The private key of the person who builds the app: from scripts/android/create_key.ps1, or from the build service.
+// Neither the key nor its password is ever in the repository.
+val signing = Properties().apply { rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
+
 android {
     sourceSets["main"].kotlin.directories.add(engine.resolve("src/main/kotlin").path)
     namespace = "app.restoreai.studio"
@@ -29,10 +33,19 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (!signing.isEmpty) create("own") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("storePassword")
+        }
+    }
+
     buildTypes {
         release {
-            // For trying the app on your own device. A store release needs a private key that never enters this repository.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without a key of your own the app is only for trying: another build cannot update it.
+            signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
     }
 }

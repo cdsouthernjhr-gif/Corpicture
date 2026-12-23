@@ -20,6 +20,15 @@ def send(**message):
     print(json.dumps(message), flush=True)
 
 
+def peak_ram_mb(proc):
+    """The most memory this process ever used, not what it uses now."""
+    mem = proc.memory_info()
+    if hasattr(mem, "peak_wset"):
+        return round(mem.peak_wset / 1e6)
+    import resource
+    return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024 / 1e6)  # Linux counts in KiB
+
+
 def open_session(job, name):
     import onnxruntime as ort
 
@@ -75,9 +84,8 @@ def main():
             send(done=done, total=total, eta=round((total - done) / rate) if rate else None)
 
         path = task.run(session, job, progress, check)
-        mem = proc.memory_info()
         send(output=str(path), stats={"seconds": round(time.perf_counter() - start, 1),
-                                      "peak_ram_mb": round(getattr(mem, "peak_wset", mem.rss) / 1e6),
+                                      "peak_ram_mb": peak_ram_mb(proc),
                                       "tile": job["tile"]})
         return 0
     except JobError as e:

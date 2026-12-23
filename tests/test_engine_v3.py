@@ -269,3 +269,11 @@ def test_a_project_of_the_android_app_can_be_opened(api):
 def test_the_example_for_the_android_app_is_valid():
     path = Path(__file__).parent / "data" / "windows_project.json"
     assert portable.ProjectFile.model_validate_json(path.read_bytes()).jobs[0].location == "LOCAL_WINDOWS"
+
+
+def test_every_part_has_the_same_version():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("version", Path(__file__).parents[1] / "scripts" / "version.py")
+    version = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(version)
+    assert version.problems() == []

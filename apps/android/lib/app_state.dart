@@ -9,7 +9,8 @@ import 'package:shared_ui/shared_ui.dart';
 import 'device.dart';
 import 'store.dart';
 
-const writtenBy = 'RestoreAI Studio for Android 0.6.0';
+const appVersion = '0.9.0';
+const writtenBy = 'RestoreAI Studio for Android $appVersion';
 
 const mediaTypes = {
   'photo': ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/heic', 'image/heif'],

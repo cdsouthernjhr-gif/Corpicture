@@ -73,6 +73,12 @@ jobs:
         working-directory: apps/windows
       - run: powershell -ExecutionPolicy Bypass -File scripts\windows\build_windows.ps1
       - run: powershell -ExecutionPolicy Bypass -File tests\app_smoke.ps1
+      - name: Inno Setup
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: powershell -ExecutionPolicy Bypass -File scripts\windows\build_installer.ps1
+      - run: powershell -ExecutionPolicy Bypass -File tests\installer_smoke.ps1
+        timeout-minutes: 15
       - run: |
           $env:RESTOREAI_DATA = Join-Path $env:TEMP 'clean-test'
           powershell -ExecutionPolicy Bypass -File dist\RestoreAI\scripts\windows\clean_temp.ps1
@@ -85,6 +91,12 @@ jobs:
         with:
           name: RestoreAI-Studio-Windows
           path: dist/RestoreAI
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/RestoreAI-Studio-*-Setup.exe
+          compression-level: 0
           retention-days: 30
   android:
     runs-on: ubuntu-latest
@@ -105,8 +117,21 @@ jobs:
         working-directory: packages/shared_core
       - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test
         working-directory: apps/android
-      - run: flutter build apk --release --split-per-abi && flutter build appbundle --release && ls -l build/app/outputs/*/release
-        working-directory: apps/android
+      - name: The key for signing
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEY" ]; then
+            base64 -d <<<"$KEY" > "$RUNNER_TEMP/own.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=restoreai\n' "$RUNNER_TEMP/own.jks" "$PASSWORD" > apps/android/android/key.properties
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "A release needs your own key. See docs/release/README.md."; exit 1
+          else
+            pwsh scripts/android/create_key.ps1 -Folder "$RUNNER_TEMP/key"  # only for this run; also tests the script
+          fi
+      - run: pwsh scripts/android/build_android.ps1 -OwnKey
+      - run: bash tests/android_signature.sh
       - run: bash tests/android_package.sh
       - uses: actions/setup-python@v5
         with:
@@ -138,7 +163,43 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: RestoreAI-Studio-Android
-          path: |
-            apps/android/build/app/outputs/flutter-apk/app-*-release.apk
-            apps/android/build/app/outputs/bundle/release/app-release.aab
+          path: dist/android
           retention-days: 30
+  acceptance:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -q -r windows_engine/requirements.txt pytest httpx
+      - run: python tests/acceptance.py reports/acceptance --install lama-opencv,ddcolor-tiny-fp16 --long 10
+        env:
+          PYTHONIOENCODING: utf-8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acceptance
+          path: reports/acceptance
+  release:
+    needs: [backend, cloud, app, android, acceptance]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{installer,RestoreAI-Studio-Android}'
+          merge-multiple: true
+          path: files
+      - run: python3 scripts/release_files.py files
+      - name: A draft that only you can see until you publish it
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "RestoreAI Studio ${GITHUB_REF_NAME#v}" --notes-file notes.md files/*

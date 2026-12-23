@@ -1,5 +1,15 @@
 # Perubahan
 
+## 0.9.0 (belum dikeluarkan)
+
+- **Pemasang Windows:** pasang tanpa hak pentadbir, kemas kini tanpa menghilangkan projek, dan nyahpasang dari Settings.
+- **Android:** APK dan AAB boleh ditandatangani dengan kunci anda sendiri, supaya versi baharu boleh dipasang di atas versi lama.
+- Satu nombor versi untuk Windows, Android dan pelayan.
+- Ikon aplikasi baharu.
+- Ujian penerimaan dengan foto lama, filem dan rakaman sebenar. [Keputusan](docs/testing/README.md)
+- Diperbaiki: halaman AI Models boleh memaparkan ralat tepat ketika muat turun selesai.
+- Diperbaiki: fail telefon pada PC kadangkala tidak dipadam jika Windows masih membacanya.
+
 ## 0.4.0 (belum dikeluarkan)
 
 - **Cloud pilihan:** sambungkan pelayan yang anda sewa atau miliki. Aplikasi tidak menyediakan pelayan dan tidak mengutip bayaran. [Panduan](docs/cloud/README.md)

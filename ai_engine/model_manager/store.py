@@ -57,8 +57,11 @@ class ModelStore:
         out = []
         for m in self.items.values():
             d = self._downloads.get(m["id"], {})
-            part = self.folder / f"{m['id']}.part"
-            out.append({**m, "partial": round(part.stat().st_size / m["file_size_bytes"], 3) if part.exists() else None,
+            try:
+                partial = round((self.folder / f"{m['id']}.part").stat().st_size / m["file_size_bytes"], 3)
+            except FileNotFoundError:  # also when the download ends at this moment
+                partial = None
+            out.append({**m, "partial": partial,
                         "verified": d.get("verified"), "installed": self.path(m["id"]) is not None, "progress": d.get("progress"),
                         "install_error": d.get("error"), "can_install": bool(m.get("download_url"))})
         return out
