@@ -1,0 +1,27 @@
+name: restoreai_android
+description: RestoreAI Studio for Android
+publish_to: none
+version: 0.2.0+2
+environment:
+  sdk: ^3.14.4
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  sqflite: ^2.4.8
+  path: ^1.9.1
+  shared_core:
+    path: ../../packages/shared_core
+  shared_ui:
+    path: ../../packages/shared_ui
+  restoreai_database:
+    path: ../../database
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.8
+  integration_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# On a running emulator: the integration test, then the release APK as a user would open it.
+set -euo pipefail
+cd "$(dirname "$0")/../apps/android"
+flutter test integration_test -d emulator-5554
+adb uninstall app.restoreai.studio >/dev/null 2>&1 || true
+adb install build/app/outputs/flutter-apk/app-release.apk
+adb logcat -c
+adb shell am start -W -n app.restoreai.studio/.MainActivity
+sleep 6
+mkdir -p ../../reports
+adb exec-out screencap -p > ../../reports/android-home.png
+# Close and open again, turned to the side.
+adb shell am force-stop app.restoreai.studio
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+adb shell am start -W -n app.restoreai.studio/.MainActivity
+sleep 6
+adb exec-out screencap -p > ../../reports/android-wide.png
+adb shell pidof app.restoreai.studio
+if adb logcat -d | grep -E "FATAL EXCEPTION|E/flutter"; then echo "The app reported an error."; exit 1; fi

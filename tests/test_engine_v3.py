@@ -256,3 +256,16 @@ def test_damaged_database_is_replaced_by_the_backup(tmp_path):
         assert "backup" in c.get("/health").json()["notice"]
         assert [p["name"] for p in c.get("/projects").json()] == ["Before"]
     assert list(folder.glob("restoreai-damaged-*.db"))
+
+
+def test_a_project_of_the_android_app_can_be_opened(api):
+    path = Path(__file__).parent / "data" / "android_project.json"
+    r = api.post("/projects/import", json={"path": str(path)})
+    assert r.status_code == 200, r.text
+    m = api.get(f"/projects/{r.json()['id']}").json()["media"][0]
+    assert m["missing"] and m["kind"] == "video" and m["path"].startswith("/data/user/0/app/")
+
+
+def test_the_example_for_the_android_app_is_valid():
+    path = Path(__file__).parent / "data" / "windows_project.json"
+    assert portable.ProjectFile.model_validate_json(path.read_bytes()).jobs[0].location == "LOCAL_WINDOWS"

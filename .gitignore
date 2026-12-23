@@ -6,3 +6,10 @@ __pycache__/
 /dist/
 # The app targets Windows; create this folder only to try the app on Linux.
 /apps/windows/linux/
+.dart_tool/
+/packages/*/pubspec.lock
+/database/pubspec.lock
+# Keys for signing the Android app
+*.jks
+*.keystore
+key.properties

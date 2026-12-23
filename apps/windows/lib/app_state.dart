@@ -543,8 +543,11 @@ class AppState extends ChangeNotifier {
   Future<void> restoreVideo() => api!.send('POST', '/media/$videoId/restore', video!.options);
   Future<void> pauseJob(int id) => api!.send('POST', '/jobs/$id/pause');
 
-  Future<void> startJob(String type, Json params) =>
-      api!.send('POST', '/jobs', {'media_id': mediaId, 'type': type, 'params': params});
+  Future<void> startJob(String type, Json params) async {
+    await api!.send('POST', '/jobs', {'media_id': mediaId, 'type': type, 'params': params});
+    await _loadProjects(); // the job counts
+  }
+
   Future<void> cancelJob(int id) => api!.send('POST', '/jobs/$id/cancel');
   Future<void> resumeJob(int id) => api!.send('POST', '/jobs/$id/resume');
 

@@ -1,0 +1,30 @@
+{
+  "format": "restoreai-project",
+  "format_version": 1,
+  "written_by": "RestoreAI Studio for Android 0.2.0",
+  "project": {
+    "uid": "d04c970d489991c1d335fa3d540db951",
+    "name": "grandma",
+    "notes": "",
+    "version": 2,
+    "created_at": "2026-12-23T10:18:20+00:00",
+    "updated_at": "2026-12-23T10:18:20+00:00"
+  },
+  "media": [
+    {
+      "name": "grandma.png",
+      "path": "/data/user/0/app/files/Originals/0/grandma.png",
+      "kind": "video",
+      "size_bytes": 67,
+      "width": 800,
+      "height": 600,
+      "info": {
+        "width": 800,
+        "height": 600,
+        "seconds": 12.5
+      }
+    }
+  ],
+  "settings": [],
+  "jobs": []
+}

@@ -1,0 +1,12 @@
+{
+  "format": "restoreai-project",
+  "format_version": 1,
+  "written_by": "RestoreAI Studio for Windows 0.2.0",
+  "project": {"uid": "0123456789abcdef0123456789abcdef", "name": "Family album", "notes": "", "version": 3, "created_at": "2026-12-01T10:00:00+00:00", "updated_at": "2026-12-02T10:00:00+00:00"},
+  "media": [
+    {"name": "wedding.jpg", "path": "D:\\Old photos\\wedding.jpg", "kind": "photo", "size_bytes": 2400000, "width": 3000, "height": 2000, "info": null},
+    {"name": "beach.avi", "path": "D:\\Old videos\\beach.avi", "kind": "video", "size_bytes": 88000000, "width": 720, "height": 576, "info": {"fps": "25", "frames": 7500, "codec": "mpeg4", "audio": "mp3"}}
+  ],
+  "settings": [{"job_type": "photo_colorize", "params": {"strength": 0.8, "saturation": 0.0, "warmth": 0.0}}],
+  "jobs": [{"type": "photo_upscale", "status": "done", "location": "LOCAL_WINDOWS", "media": 0, "params": {"scale": 4}, "source_path": "D:\\Old photos\\wedding.jpg", "output_path": "D:\\Results\\wedding_upscaled.png", "created_at": "2026-12-02T09:00:00+00:00", "finished_at": "2026-12-02T09:05:00+00:00"}]
+}
