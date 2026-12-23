@@ -18,10 +18,10 @@ $cpus = [ordered]@{
 }
 foreach ($c in $cpus.Keys) { Assert-Equal (Get-IntelGeneration $c) $cpus[$c] $c }
 
-function New-Report($Build, $Ram, $Free, $Level) {
+function New-Report($Build, $Ram, $Free, $Level, $Gpu = 'Intel(R) UHD Graphics 620') {
     [pscustomobject]@{
         windows = [pscustomobject]@{ build = $Build; is64bit = $true }; cpu = [pscustomobject]@{ avx2 = $true }
-        ram = [pscustomobject]@{ total_gb = $Ram; available_gb = 8 }; directx = [pscustomobject]@{ d3d12_feature_level = $Level }
+        ram = [pscustomobject]@{ total_gb = $Ram; available_gb = 8 }; directx = [pscustomobject]@{ d3d12_feature_level = $Level }; gpus = @([pscustomobject]@{ name = $Gpu })
         volumes = @([pscustomobject]@{ drive = 'C:'; free_gb = 5 }, [pscustomobject]@{ drive = 'D:'; free_gb = $Free }); tools = @()
     }
 }
@@ -33,4 +33,6 @@ Assert-Equal (Get-Status (New-Report 19045 7.9 200 '12_1') 'RAM total') 'WARN' '
 Assert-Equal (Get-Status (New-Report 19045 15.8 200 '12_1') 'Disk space') 'PASS' 'second drive has space'
 Assert-Equal (Get-Status (New-Report 19045 15.8 8 '12_1') 'Disk space') 'FAIL' 'disk nearly full'
 Assert-Equal (Get-Status (New-Report 19045 15.8 200 $null) 'DirectX 12') 'WARN' 'no D3D12 is not fatal'
+Assert-Equal (Get-Status (New-Report 19045 15.8 200 '12_1') 'DirectX 12') 'PASS' 'Intel GPU with D3D12'
+Assert-Equal (Get-Status (New-Report 19045 15.8 200 '12_1' 'Microsoft Basic Display Adapter') 'DirectX 12') 'WARN' 'software D3D12 is not a GPU'
 if ($script:failed) { exit 1 }

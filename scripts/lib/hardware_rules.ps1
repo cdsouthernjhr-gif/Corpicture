@@ -44,8 +44,10 @@ function Get-CompatibilityChecks($Report) {
     elseif ($best -and $best.free_gb -ge 15) { $checks += New-Check 'Disk space' 'WARN' "$($best.free_gb) GB free on $($best.drive): enough for photo and audio, tight for video" }
     else { $checks += New-Check 'Disk space' 'FAIL' 'needs at least 15 GB free on one drive' }
 
-    if ($Report.directx.d3d12_feature_level) { $checks += New-Check 'DirectX 12' 'PASS' "feature level $($Report.directx.d3d12_feature_level); run verify_environment.ps1 to test DirectML" }
-    else { $checks += New-Check 'DirectX 12' 'WARN' 'no Direct3D 12 device: CPU only' }
+    # Windows can emulate Direct3D 12 in software, so a real GPU must be present too.
+    $realGpu = @($Report.gpus | Where-Object { $_.name -and $_.name -notmatch '^Microsoft' }).Count -gt 0
+    if ($Report.directx.d3d12_feature_level -and $realGpu) { $checks += New-Check 'DirectX 12' 'PASS' "feature level $($Report.directx.d3d12_feature_level); run verify_environment.ps1 to test DirectML" }
+    else { $checks += New-Check 'DirectX 12' 'WARN' 'no GPU with Direct3D 12: CPU only' }
 
     foreach ($t in $Report.tools) {
         if ($t.found) { $checks += New-Check $t.name 'PASS' $t.version }

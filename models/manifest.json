@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "note": "DirectML is listed for a model only after it passes on real hardware. sha256 null = file not downloaded, so not verified.",
+  "models": [
+    {
+      "id": "realesr-general-x4v3",
+      "name": "Real-ESRGAN general x4 (compact)",
+      "version": "v0.2.5.0",
+      "source": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth",
+      "license": "BSD-3-Clause",
+      "commercial_use": "yes",
+      "file_size_bytes": 4885111,
+      "sha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",
+      "input": "RGB image, float 0..1, NCHW, any size",
+      "output": "4x image",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": {
+        "tile_128": 112,
+        "tile_256": 200,
+        "tile_512": 541
+      },
+      "status": "tested_cpu",
+      "notes": "Bundled as ONNX. Can alter small faces.",
+      "bundled_file": "models/bundled/realesr-general-x4v3.onnx",
+      "bundled_sha256": "19b4c56c489e3c21eac076dc19cafbb8f1f7860e010bdbf751bfde2f5a7d4add"
+    },
+    {
+      "id": "realesrgan-x4plus",
+      "name": "Real-ESRGAN x4plus",
+      "version": "v0.1.0",
+      "source": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
+      "license": "BSD-3-Clause",
+      "commercial_use": "yes",
+      "file_size_bytes": 67040989,
+      "sha256": null,
+      "input": "RGB image",
+      "output": "4x image",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": {
+        "tile_128": 676,
+        "tile_192": 951,
+        "tile_256": 2036
+      },
+      "status": "cost_measured_only",
+      "notes": "Same architecture with random weights was benchmarked. Real weights not downloaded; needs ONNX conversion."
+    },
+    {
+      "id": "deepfilternet3",
+      "name": "DeepFilterNet3",
+      "version": "v0.5.6",
+      "source": "https://github.com/Rikorose/DeepFilterNet/blob/main/models/DeepFilterNet3_onnx.tar.gz",
+      "license": "MIT OR Apache-2.0",
+      "commercial_use": "yes",
+      "file_size_bytes": 7983136,
+      "sha256": "c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616",
+      "input": "48 kHz speech",
+      "output": "48 kHz speech, less noise",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": null,
+      "status": "loads_in_ort",
+      "notes": "Three ONNX files load on CPU. Not run on audio yet. For speech, not music. Python wheels stop at Python 3.11."
+    },
+    {
+      "id": "lama-opencv",
+      "name": "LaMa inpainting (OpenCV Zoo)",
+      "version": "2025jan",
+      "source": "https://huggingface.co/opencv/inpainting_lama/resolve/main/inpainting_lama_2025jan.onnx",
+      "license": "Apache-2.0 (code; confirm for weights)",
+      "commercial_use": "check",
+      "file_size_bytes": 92591623,
+      "sha256": "7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2",
+      "input": "512x512 image and mask",
+      "output": "512x512 image",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": null,
+      "status": "not_tested",
+      "notes": "Needs user consent to download."
+    },
+    {
+      "id": "lama-carve-fp32",
+      "name": "LaMa inpainting (Carve, fp32)",
+      "version": "fp32",
+      "source": "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
+      "license": "Apache-2.0",
+      "commercial_use": "yes",
+      "file_size_bytes": 208044816,
+      "sha256": "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6",
+      "input": "512x512 image and mask",
+      "output": "512x512 image",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": null,
+      "status": "not_tested",
+      "notes": "Fallback if the OpenCV version is not good enough."
+    },
+    {
+      "id": "ddcolor-tiny-fp16",
+      "name": "DDColor tiny (fp16)",
+      "version": "tiny-fp16",
+      "source": "https://huggingface.co/edgetools/ddcolor/resolve/main/ddcolor-tiny-fp16.onnx",
+      "license": "Apache-2.0",
+      "commercial_use": "yes",
+      "file_size_bytes": 135444402,
+      "sha256": "2653da00dc15e54a45e5200b61dbf82ee9ceaf56b02bb9b9657569ac775e82e6",
+      "input": "512x512 image",
+      "output": "colour channels",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": null,
+      "status": "not_tested",
+      "notes": "Third-party ONNX export. fp16 may be slow on CPU."
+    },
+    {
+      "id": "gfpgan-1.4",
+      "name": "GFPGAN",
+      "version": "1.4",
+      "source": "https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.4.pth",
+      "license": "Apache-2.0 with non-commercial third-party parts",
+      "commercial_use": "no_without_legal_review",
+      "file_size_bytes": 348632874,
+      "sha256": null,
+      "input": "512x512 aligned face",
+      "output": "512x512 face",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": null,
+      "status": "not_tested",
+      "notes": "Includes StyleGAN2 (NVIDIA) and DFDNet (CC BY-NC-SA) parts."
+    },
+    {
+      "id": "codeformer",
+      "name": "CodeFormer",
+      "version": "v0.1.0",
+      "source": "https://github.com/sczhou/CodeFormer/releases/download/v0.1.0/codeformer.pth",
+      "license": "S-Lab License 1.0",
+      "commercial_use": "no",
+      "file_size_bytes": 376637898,
+      "sha256": null,
+      "input": "512x512 aligned face",
+      "output": "512x512 face",
+      "hardware": "64-bit CPU; AVX2 recommended",
+      "providers": [
+        "CPUExecutionProvider"
+      ],
+      "peak_ram_mb_measured": null,
+      "status": "not_tested",
+      "notes": "Non-commercial use only."
+    }
+  ]
+}
