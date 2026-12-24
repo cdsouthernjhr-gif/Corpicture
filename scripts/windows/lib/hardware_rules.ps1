@@ -41,7 +41,7 @@ function Get-CompatibilityChecks($Report) {
 
     $best = $Report.volumes | Sort-Object free_gb -Descending | Select-Object -First 1
     if ($best -and $best.free_gb -ge 50) { $checks += New-Check 'Disk space' 'PASS' "$($best.free_gb) GB free on $($best.drive)" }
-    elseif ($best -and $best.free_gb -ge 15) { $checks += New-Check 'Disk space' 'WARN' "$($best.free_gb) GB free on $($best.drive): enough for photo and audio, tight for video" }
+    elseif ($best -and $best.free_gb -ge 15) { $checks += New-Check 'Disk space' 'WARN' "$($best.free_gb) GB free on $($best.drive) (enough for photo and audio, tight for video)" }
     else { $checks += New-Check 'Disk space' 'FAIL' 'needs at least 15 GB free on one drive' }
 
     # Windows can emulate Direct3D 12 in software, so a real GPU must be present too.

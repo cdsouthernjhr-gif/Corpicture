@@ -71,6 +71,9 @@ class HardwareService:
         out = {"scanning": self.scanning, "error": self.error, "report": None, "inference": None}
         if row:
             report = json.loads(row["report"])
+            # Python, Flutter and other tools matter to who builds the app. The app itself brings all it needs.
+            tools = {t["name"] for t in report.get("tools", [])}
+            report["checks"] = [c for c in report.get("checks", []) if c["name"] not in tools]
             out.update(report=report, inference=json.loads(row["inference"]), scanned_at=row["at"],
                        recommended_profile=recommend_profile(report))
         return out

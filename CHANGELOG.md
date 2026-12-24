@@ -1,5 +1,9 @@
 # Perubahan
 
+## 0.9.3 (24 Disember 2026)
+
+- Diperbaiki: Dashboard dan Hardware menyatakan Python, Git atau Flutter "not found". Aplikasi membawa Python dan FFmpeg sendiri, jadi alat itu tidak lagi disemak dalam aplikasi.
+
 ## 0.9.2 (24 Disember 2026)
 
 - Diperbaiki: **AI color** memberi hasil tanpa warna bagi sesetengah foto yang pucat atau kabur. AI kini melihat foto dengan beberapa cara, dan anda memilih warna yang terbaik daripada gambar kecil. Jika tiada satu pun yang berwarna, aplikasi menyatakannya dan tidak menyimpan hasil. Android dan video mencuba semula dengan cara yang sama, tanpa pilihan.

@@ -482,6 +482,16 @@ def picture(answer):
     return np.asarray(Image.open(io.BytesIO(base64.b64decode(answer.json()["jpeg"])))).astype(int)
 
 
+def test_the_app_does_not_ask_for_tools_it_brings_itself(api):
+    import json
+    checks = [{"name": n, "status": "WARN", "detail": "not found"} for n in ("CPU AVX2", "Python 3.11-3.13 64-bit", "Git")]
+    report = {"cpu": {}, "ram": {"total_gb": 8}, "checks": checks,
+              "tools": [{"name": "Python 3.11-3.13 64-bit", "found": False}, {"name": "Git", "found": False}]}
+    api.app.state.queue.db.execute("INSERT INTO hardware_profiles (report, inference, at) VALUES (?,?,?)",
+                                   json.dumps(report), "{}", "2999-01-01T00:00:00")
+    assert [c["name"] for c in api.get("/hardware").json()["report"]["checks"]] == ["CPU AVX2"]
+
+
 def test_color_settings_are_shown_without_the_model(api, tmp_path):
     """The estimate of the AI is kept, so the sliders and a new version need no model. None is installed here."""
     from ai_engine.image import colorize
