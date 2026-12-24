@@ -1,5 +1,9 @@
 # Perubahan
 
+## 0.9.1 (24 Disember 2026)
+
+- Diperbaiki: enjin Windows mengkompil semula semua kodnya setiap kali dibuka pada PC di zon waktu lain, seperti Malaysia. Aplikasi juga menunggu sehingga 10 minit pada permulaan yang perlahan, dan menunjukkan di mana ia tersekat.
+
 ## 0.9.0 (23 Disember 2026)
 
 - **Pemasang Windows:** pasang tanpa hak pentadbir, kemas kini tanpa menghilangkan projek, dan nyahpasang dari Settings.

@@ -99,9 +99,12 @@ class BackendProcess {
       workingDirectory: root.path,
       environment: {'PYTHONIOENCODING': 'utf-8', 'PYTHONDONTWRITEBYTECODE': '1', 'RESTOREAI_PARENT_PID': '$pid'},
     );
-    final errors = <String>[];
+    final errors = <String>[], stuck = <String>[];
     process.stderr.transform(const Utf8Decoder(allowMalformed: true)).transform(const LineSplitter()).listen((line) {
       errors.add(line);
+      // A slow start writes where it is, once a minute, with the newest call first.
+      if (line.startsWith('Timeout (')) stuck.clear();
+      if (line.trimLeft().startsWith('File ') && !line.contains('<frozen') && stuck.length < 8) stuck.add(line.trim());
       if (errors.length > 20) errors.removeAt(0);
       debugPrint(line);
     });
@@ -117,12 +120,12 @@ class BackendProcess {
             if (!ready.isCompleted) ready.completeError(ApiException('The backend stopped.\n${errors.join('\n')}'));
           },
         );
-    // A cold start from a hard disk can be slow.
+    // The first start from a hard disk, with a virus scanner that reads every file, can take minutes.
     final info = await ready.future.timeout(
-      const Duration(minutes: 2),
+      const Duration(minutes: 10),
       onTimeout: () {
         process.kill();
-        throw ApiException('The backend did not start within 2 minutes.');
+        throw ApiException('The engine did not start within 10 minutes. It was busy here:\n${stuck.join('\n')}');
       },
     );
     if (info['error'] != null) throw ApiException(info['error'] as String);

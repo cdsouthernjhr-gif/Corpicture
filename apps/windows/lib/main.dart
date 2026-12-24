@@ -79,7 +79,13 @@ class Shell extends StatelessWidget {
             child: state.fatal == null
                 ? const Column(
                     mainAxisSize: MainAxisSize.min,
-                    children: [CircularProgressIndicator(), SizedBox(height: 20), Text('Starting RestoreAI Studio…')],
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 20),
+                      Text('Starting RestoreAI Studio…'),
+                      SizedBox(height: 8),
+                      Text('The first start can take a few minutes on an older PC.'),
+                    ],
                   )
                 : Column(
                     mainAxisSize: MainAxisSize.min,

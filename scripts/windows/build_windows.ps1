@@ -36,6 +36,12 @@ Copy-Item (Join-Path $work 'python\tools') (Join-Path $dist 'python') -Recurse
 Invoke-Checked (Join-Path $dist 'python\python.exe') @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location', '-r', (Join-Path $root 'windows_engine\requirements.txt'))
 Remove-Item $work -Recurse -Force
 
+# Compiled Python files that are used whatever the time of the source says. The usual ones compare that time, and the
+# installer moves it by the difference between time zones, so on most PCs every start would compile everything again.
+$py = Join-Path $dist 'python\python.exe'
+Invoke-Checked $py (@('-m', 'compileall', '-q', '-f', '-j', '0', '--invalidation-mode', 'unchecked-hash', '-s', $dist, '-x', '[\\/](test|tests|lib2to3)[\\/]') +
+    ('python\Lib', 'ai_engine', 'windows_engine', 'cloud' | ForEach-Object { Join-Path $dist $_ }))
+
 # The Visual C++ runtime, for PCs that do not have it.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs = & $vswhere -latest -products * -property installationPath

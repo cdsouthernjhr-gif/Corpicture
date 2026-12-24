@@ -4,6 +4,7 @@ Setiap ralat dalam aplikasi menyatakan punca dan cara membaikinya. Log: **Settin
 
 | Masalah | Cuba |
 |---|---|
+| *The engine did not start* | Buka semula sekali: permulaan kedua lebih cepat kerana fail sudah dibaca. Jika masih gagal, hantar baris di bawah mesej itu. Antivirus yang mengimbas setiap fail boleh melambatkan permulaan pertama |
 | Aplikasi tidak bermula | Pastikan keseluruhan ZIP telah diekstrak. Jalankan `scripts\windows\check_dependencies.ps1` dalam folder aplikasi |
 | "The job needs more memory" | Tutup program lain, atau kecilkan saiz sasaran |
 | "The disk or the limit for temporary files is too small" | Pilih folder sementara pada pemacu lain dalam Settings |

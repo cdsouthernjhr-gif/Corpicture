@@ -3,21 +3,27 @@
 The first line on stdout is JSON with the port and token. RESTOREAI_PARENT_PID names the
 app's process; the backend stops when that process is gone.
 """
+import faulthandler
 import json
 import os
 import secrets
 import socket
 import sys
+import time
 
-import uvicorn
+BEGAN = time.monotonic()
+if __name__ == "__main__":  # a slow or stuck start writes where it is; the app shows it when it gives up
+    faulthandler.dump_traceback_later(60, repeat=True)
 
-from ai_engine.core import parent
-from ai_engine.core.paths import data_dir
+import uvicorn  # noqa: E402
 
-from ..processing.jobs import JobQueue
-from ..storage.db import open_database
-from ..storage.temp import GB
-from .app import create_app
+from ai_engine.core import parent  # noqa: E402
+from ai_engine.core.paths import data_dir  # noqa: E402
+
+from ..processing.jobs import JobQueue  # noqa: E402
+from ..storage.db import open_database  # noqa: E402
+from ..storage.temp import GB  # noqa: E402
+from .app import create_app, log  # noqa: E402
 
 
 def lock_data(folder):
@@ -58,6 +64,8 @@ def main():
     if os.environ.get("RESTOREAI_PARENT_PID"):
         parent.watch(int(os.environ["RESTOREAI_PARENT_PID"]), lambda: setattr(server, "should_exit", True))
     sock.listen()
+    faulthandler.cancel_dump_traceback_later()
+    log.info("ready after %.1f s", time.monotonic() - BEGAN)
     print(json.dumps({"port": sock.getsockname()[1], "token": token}), flush=True)
     server.run(sockets=[sock])
     lock.close()

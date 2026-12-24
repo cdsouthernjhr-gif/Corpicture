@@ -41,7 +41,7 @@ from ..storage.temp import GB
 from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
 from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
