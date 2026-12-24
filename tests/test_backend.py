@@ -544,6 +544,61 @@ def test_a_faded_photo_gets_contrast_and_gray_faces_get_skin():
     assert np.abs(kept - good).max() < 2  # a good color stays
 
 
+def faded_film():
+    """A scene as a scan of old film: bright sides, and a blue layer with an inverted, weak picture."""
+    rng = np.random.default_rng(3)
+    scene = np.full((400, 600, 3), 0.85)
+    for _ in range(60):
+        x, y, w, h = rng.integers(0, 540), rng.integers(0, 340), rng.integers(20, 80), rng.integers(20, 80)
+        scene[y:y + h, x:x + w] = rng.uniform(0.05, 0.9) * rng.uniform(0.75, 1, 3)
+    scene[150:250, 250:350] = 0.95  # a white shirt
+    scene[20:60, 20:80] = 0.03
+    side = np.abs(np.linspace(-1, 1, 600))[None, :, None] ** 2
+    x = scene * (0.75 - 0.3 * side) + 0.05 + 0.3 * side
+    x[..., 2] = 0.45 - 0.2 * scene[..., 0] + 0.3 * side[..., 0]
+    return scene, (x.clip(0, 1) * 255).round().astype(np.uint8)
+
+
+def test_film_with_a_lost_layer(api, tmp_path):
+    from ai_engine.image import film
+    scene, scan = faded_film()
+    assert film.broken_layer(scan / np.float32(255)) == 2
+    assert film.broken_layer(scene.astype(np.float32)) is None
+    Image.fromarray(scan).save(tmp_path / "f.png")
+    _, media = add_photo(api, tmp_path / "f.png")
+    url, p = f"/media/{media['id']}/film/preview", {"ai": 0, "skin": 0}
+    r = api.post(url, json=p)
+    assert (r.json()["lost"], r.json()["ai_ready"]) == ("blue", False)
+    before, after = scan[200, 300].astype(int), picture(r)[200, 300]
+    assert np.ptp(before) > 80 and np.ptp(after) < 40 and after.min() > 190  # the yellow shirt is white
+    dark = picture(r)[40, 50]
+    assert dark.max() < 70
+    red = {"x": 0.5, "y": 0.5, "kind": "color", "color": "#c03028"}
+    marked = picture(api.post(url, json={**p, "points": [red]}))
+    assert marked[200, 300, 0] - marked[200, 300, 1] > 8 and abs(marked[40, 50] - dark).max() < 12
+    assert api.post(url, json={**p, "points": [{"x": 0.5, "y": 0.5, "kind": "color"}]}).status_code == 422
+    # Without the AI no model is needed; the result is what the preview showed.
+    body = {"media_id": media["id"], "type": "photo_film", "params": {**p, "points": [red]}}
+    job = wait(api, api.post("/jobs", json=body).json()["id"], "done", "failed")
+    assert job["status"] == "done", job
+    out = np.asarray(Image.open(job["output_path"])).astype(int)
+    assert np.abs(out - marked).mean() < 3
+    body["params"]["ai"] = 0.8
+    job = wait(api, api.post("/jobs", json=body).json()["id"], "done", "failed")
+    assert job["error_code"] == "MODEL_MISSING"
+    # What the AI saw is kept next to the colors of the other tool, and used again.
+    colors, ab = api.app.state.queue.colors, np.zeros((512, 512, 2), np.float32) + np.float32([0, 25])
+    from ai_engine.image import colorize
+    colorize.keep(colors, tmp_path / "f.png", np.stack([ab] * 4))
+    colorize.write(film._kept_file(colors, tmp_path / "f.png", "auto"), ab)
+    assert colorize.kept(colors, tmp_path / "f.png") is not None
+    assert api.post(url, json={**p, "ai": 1}).json()["ai_ready"]
+    job = wait(api, api.post("/jobs", json=body).json()["id"], "done", "failed")
+    assert job["status"] == "done", job
+    api.delete(f"/media/{media['id']}")
+    assert not list(tmp_path.rglob("colors/*"))
+
+
 def test_a_result_without_colors_is_not_saved(tmp_path):
     from ai_engine.core.errors import JobError
     from ai_engine.image import colorize

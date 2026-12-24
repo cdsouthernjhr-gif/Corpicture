@@ -426,7 +426,7 @@ class _PhotoPageState extends State<PhotoPage> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                for (final j in jobs.take(4)) _JobSummary(j, s),
+                for (final j in jobs.take(4)) JobSummary(j, s),
               ],
             ),
           ),
@@ -915,8 +915,8 @@ class _PhotoPageState extends State<PhotoPage> {
   }
 }
 
-class _JobSummary extends StatelessWidget {
-  const _JobSummary(this.job, this.state);
+class JobSummary extends StatelessWidget {
+  const JobSummary(this.job, this.state, {super.key});
   final Json job;
   final AppState state;
 

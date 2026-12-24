@@ -23,6 +23,8 @@ Diukur oleh `tests/acceptance.py`, 26 daripada 26 lulus. Sampel ialah fail awam 
 | Baiki calar dengan berus, dibandingkan dengan foto asal | Ralat turun dari 8.9 ke 21.6 dB PSNR | 34 s | 765 MB |
 | Foto 500×348 mampat, dibesarkan 2x | Ketajaman tepi 11.4 → 33.4 (asal 34.3) | 7 s | 123 MB |
 | Foto pudar, imbangan warna | Condong warna 39.9 → 16.0 | 0.1 s | 67 MB |
+| Imbasan filem negatif yang hilang lapisan biru (1 filem sebenar, Linux) | Lapisan dikesan; baju kuning menjadi putih; dinilai dengan mata | pratonton 0.3 s | – |
+| Lapisan hilang disalah kesan pada foto biasa (193 foto) | 3 | – | – |
 | Foto hitam putih diwarnakan (2 foto) | Kecerahan asal kekal | 3 s, sejak 0.9.2 kira-kira 4 kali lebih lama | 1.1 GB |
 | Filem 320×240 berhingar ke 640×480, 8 s | Kelipan kawasan diam 0.25 → 0.10; semua bingkai kekal | 2 s | 43 MB |
 | Filem dengan bunyi, bunyi dibersihkan, H.265 | Bunyi beralih 0.0 ms | 4 s | 207 MB |

@@ -182,10 +182,17 @@ def kept(folder, source):
 
 
 def keep(folder, source, ab):
-    folder = Path(folder)
+    write(kept_file(folder, source), ab)
+
+
+def write(path, ab):
+    """Keeps an estimate, instead of those of an earlier photo in the same place."""
+    folder = path.parent
     folder.mkdir(parents=True, exist_ok=True)
-    path = kept_file(folder, source)
-    drop(folder, source)  # of an earlier photo in this place
+    place, content = path.stem.split("-")[:2]
+    for old in folder.glob(f"{place}-*"):
+        if not old.name.startswith(f"{place}-{content}"):
+            old.unlink(missing_ok=True)
     part = path.with_suffix(".part")
     with open(part, "wb") as f:
         np.save(f, ab.astype(np.float16))

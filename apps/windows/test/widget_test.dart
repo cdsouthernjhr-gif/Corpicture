@@ -60,7 +60,7 @@ const _pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAA
 class FakeApi implements Api {
   final stream = StreamController<Json>();
   final calls = <String>[];
-  bool lama = true;
+  bool lama = true, jobsDone = false;
   Object? lastBody;
   Json settings = {
     'provider': 'auto',
@@ -178,6 +178,7 @@ class FakeApi implements Api {
         {'version': 1, 'jpeg': _pixel},
         {'version': 3, 'jpeg': _pixel},
       ],
+      '/media/1/film/preview' => {'jpeg': _pixel, 'lost': 'blue', 'ai_ready': jobsDone},
       '/media/1/tint/suggest' => <String, dynamic>{'light': 15.0, 'color': '#5a4030'},
       '/media/1/edit/preview' ||
       '/media/1/color/preview' ||
@@ -281,7 +282,14 @@ void main() {
     for (final (entry, titles) in [
       (
         'Photo Restoration',
-        ['Photo Restoration', 'Photo Colorization', 'Face Restoration', 'Photo Upscaling', 'Photo Editor'],
+        [
+          'Photo Restoration',
+          'Photo Colorization',
+          'Face Restoration',
+          'Film Negative',
+          'Photo Upscaling',
+          'Photo Editor',
+        ],
       ),
       ('Video Restoration', ['Video Restoration', 'Scene Editor', 'Frame Editor']),
       ('Projects', ['Projects']),
@@ -472,6 +480,41 @@ void main() {
     await tester.tap(find.text("AI's estimate"));
     await tester.pump(const Duration(milliseconds: 200));
     expect(state.marksFor(1).colorStrokes.single.color, '#5a4030');
+  });
+
+  testWidgets('a film is restored with marks of known colors', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.go(Place.film);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.textContaining('the blue layer'), findsOneWidget);
+    expect(find.text('Restore colors with AI'), findsOneWidget);
+    await tester.tap(find.text('White'));
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(find.byKey(const ValueKey('film-marks'))));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    final point = ((api.lastBody! as Json)['points'] as List).single as Json;
+    expect(point['kind'], 'white');
+    expect(point['x'], closeTo(0.5, 0.01));
+    await tester.tap(find.byKey(const ValueKey('film-point-0')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect((api.lastBody! as Json)['points'], isEmpty);
+    api.jobsDone = true;
+    await tester.tap(find.text('Restore colors with AI'));
+    await tester.pump();
+    expect((api.lastBody! as Json)['type'], 'photo_film');
+    state.jobs = [
+      {...job(8, 'done'), 'type': 'photo_film', 'output_path': 'film.png'},
+    ];
+    state.marksChanged();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('Save this version'), findsOneWidget); // the colors of the AI are in the preview now
   });
 
   testWidgets('the before and after line follows the mouse', (tester) async {

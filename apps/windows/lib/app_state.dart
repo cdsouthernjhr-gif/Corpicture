@@ -17,6 +17,7 @@ enum Place {
   restore('Restore', Area.photo),
   colorize('Color', Area.photo),
   faces('Faces', Area.photo),
+  film('Film', Area.photo),
   upscale('Upscale', Area.photo),
   edit('Edit', Area.photo),
   video('Restore', Area.video),
@@ -206,6 +207,7 @@ class AppState extends ChangeNotifier {
   Map<int, Completer<String?>> _wanted = {};
   final _marks = <int, DamageMarks>{};
   final _edits = <int, EditHistory>{};
+  final _films = <int, Json>{};
   bool recolor = false; // the colorization page shows the manual tool
   Timer? _timer;
   bool _disposed = false;
@@ -217,6 +219,21 @@ class AppState extends ChangeNotifier {
   };
   SoundData? get sound => _sounds[soundId];
   DamageMarks marksFor(int id) => _marks.putIfAbsent(id, DamageMarks.new);
+
+  /// The settings for a scanned film. Kept while the app is open.
+  Json filmFor(int id) => _films.putIfAbsent(
+    id,
+    () => {
+      'layer': 'auto',
+      'even': 0.75,
+      'ai': 0.8,
+      'skin': 0.8,
+      'strength': 1.1,
+      'warmth': 0.0,
+      'contrast': 0.4,
+      'points': <Json>[],
+    },
+  );
   EditHistory editsFor(int id) => _edits.putIfAbsent(id, EditHistory.new);
   Json? modelById(String id) => models.where((m) => m['id'] == id).firstOrNull;
   Json? get activeJob => jobs.where((j) => j['status'] == 'running').firstOrNull;
@@ -451,6 +468,9 @@ class AppState extends ChangeNotifier {
 
   Future<Json> editPreview(int id, Json params) async =>
       await api!.send('POST', '/media/$id/edit/preview', params) as Json;
+
+  Future<Json> filmPreview(int id, Json params) async =>
+      await api!.send('POST', '/media/$id/film/preview', params) as Json;
 
   Future<Uint8List> colorPreview(int id, Json look) async =>
       base64Decode((await api!.send('POST', '/media/$id/color/preview', look) as Json)['jpeg'] as String);

@@ -17,13 +17,13 @@ from starlette.exceptions import HTTPException as AnyHTTPException
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from ai_engine.audio import media as audio
 from ai_engine.core.clock import now
 from ai_engine.core.errors import JobError, explain
 from ai_engine.core.imaging import load_image
-from ai_engine.image import colorize, edit, faces, repair, tint, upscale
+from ai_engine.image import colorize, edit, faces, film, repair, tint, upscale
 from ai_engine.model_manager.store import ModelError, ModelStore
 from ai_engine.video import media as video
 
@@ -41,7 +41,7 @@ from ..storage.temp import GB
 from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
 from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.9.4"
+VERSION = "0.10.0"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
@@ -109,6 +109,30 @@ class SuggestIn(BaseModel):
     stroke: ColorStroke
 
 
+class FilmPoint(BaseModel):
+    x: float = Field(ge=0, le=1)  # part of the width and height
+    y: float = Field(ge=0, le=1)
+    kind: str = Field(pattern="^(white|black|skin|color)$")
+    color: str | None = Field(None, pattern="^#[0-9a-f]{6}$")
+
+    @model_validator(mode="after")
+    def with_color(self):
+        if self.kind == "color" and not self.color:
+            raise ValueError("choose a color")
+        return self
+
+
+class FilmParams(BaseModel):
+    layer: str = Field("auto", pattern="^(auto|none|red|green|blue)$")  # the color layer that holds no picture
+    even: float = Field(0.75, ge=0, le=1)  # the same light in the middle and at the sides
+    ai: float = Field(0.8, ge=0, le=1)  # how much of the colors comes from the AI
+    skin: float = Field(0.8, ge=0, le=1)
+    strength: float = Field(1.1, ge=0, le=2)
+    warmth: float = Field(0, ge=-1, le=1)
+    contrast: float = Field(0.4, ge=0, le=1)
+    points: list[FilmPoint] = Field([], max_length=24)
+
+
 class EditParams(BaseModel):
     crop: list[float] | None = Field(None, min_length=4, max_length=4)  # x, y, width, height in pixels of the turned photo
     rotate: int = Field(0, ge=0, le=270, multiple_of=90)
@@ -124,12 +148,12 @@ class EditParams(BaseModel):
 
 
 PARAMS = {"photo_edit": EditParams, "photo_upscale": UpscaleParams, "photo_repair": RepairParams, "photo_colorize": ColorizeParams,
-          "photo_face": FaceParams, "photo_tint": TintParams}
+          "photo_face": FaceParams, "photo_tint": TintParams, "photo_film": FilmParams}
 
 
 class JobIn(BaseModel):
     media_id: int
-    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize|photo_face|photo_tint|photo_edit)$")
+    type: str = Field(pattern="^(photo_upscale|photo_repair|photo_colorize|photo_face|photo_tint|photo_film|photo_edit)$")
     params: dict = {}
 
 
@@ -468,6 +492,12 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
             raise HTTPException(409, "Add color once. After that, changes are shown at once.")
         return as_jpeg(out)
 
+    @app.post("/media/{mid}/film/preview", dependencies=auth)
+    def film_preview(mid: int, body: FilmParams):
+        """The film with these settings. The colors of the AI are in it once it has looked at the film."""
+        rgb, facts = film.preview(queue.colors, photo_file(mid), body.model_dump())
+        return {**as_jpeg(rgb), **facts}
+
     @app.get("/media/{mid}/color/versions", dependencies=auth)
     def color_versions(mid: int):
         """The colorings of the AI to choose from, as small pictures. Empty until it looked at the photo."""
@@ -562,7 +592,7 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
             raise RequestValidationError(e.errors(include_context=False, include_url=False))
         if body.type == "photo_upscale":
             upscale.output_size(media["width"], media["height"], params)
-        remembered = {k: v for k, v in params.items() if k not in ("strokes", "faces", "crop")}
+        remembered = {k: v for k, v in params.items() if k not in ("strokes", "faces", "crop", "points")}
         db.execute("INSERT INTO restoration_settings (project_id, job_type, params) VALUES (?,?,?) "
                    "ON CONFLICT(project_id, job_type) DO UPDATE SET params=excluded.params",
                    media["project_id"], body.type, json.dumps(remembered))

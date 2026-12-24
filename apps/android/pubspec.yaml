@@ -1,7 +1,7 @@
 name: restoreai_android
 description: RestoreAI Studio for Android
 publish_to: none
-version: 0.9.4+904
+version: 0.10.0+1000
 environment:
   sdk: ^3.14.4
 dependencies:

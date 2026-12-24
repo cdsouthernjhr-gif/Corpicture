@@ -1,5 +1,9 @@
 # Perubahan
 
+## 0.10.0 (24 Disember 2026)
+
+- **Film (Windows):** halaman baharu untuk foto yang diimbas daripada filem negatif lama. Ia mengesan lapisan warna yang sudah hilang dan membinanya semula, meratakan cahaya antara tengah dan tepi, dan membetulkan warna mengikut tempat yang anda tanda sebagai putih, hitam, kulit atau warna lain. Semua dengan pratonton langsung. Warna daripada AI pilihan sahaja dan menggunakan model Color.
+
 ## 0.9.4 (24 Disember 2026)
 
 - **Warna lebih jelas pada foto pudar (Windows):** *Revive faded photo* memulihkan hitam, putih dan kontras foto, menguatkan warna yang lemah dan menjadikan baju putih kurang bertompok. *Natural skin on faces* memberi warna kulit pada muka yang dibiarkan kelabu oleh AI. *Vivid* kini pilihan permulaan.

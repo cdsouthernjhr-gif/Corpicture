@@ -9,6 +9,7 @@ import 'pages/audio_page.dart';
 import 'pages/bridge_page.dart';
 import 'pages/cloud_page.dart';
 import 'pages/editor_page.dart';
+import 'pages/film_page.dart';
 import 'pages/pages.dart';
 import 'pages/projects_page.dart';
 import 'pages/settings_page.dart';
@@ -167,6 +168,7 @@ class Shell extends StatelessWidget {
       Place.restore => photo(PhotoTool.restore),
       Place.colorize => photo(PhotoTool.colorize),
       Place.faces => photo(PhotoTool.faces),
+      Place.film => FilmPage(state, key: ValueKey(('film', state.mediaId))),
       Place.upscale => photo(PhotoTool.upscale),
       Place.edit => PhotoEditorPage(state, key: ValueKey(('edit', state.mediaId))),
       Place.video => video(VideoTool.restore),

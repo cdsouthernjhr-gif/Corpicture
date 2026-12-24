@@ -17,6 +17,7 @@ String jobTitle(Json job) {
     'photo_repair' => 'Repair damage',
     'photo_colorize' => 'Add color',
     'photo_tint' => 'Change colors',
+    'photo_film' => 'Restore film',
     'photo_face' => 'Restore faces',
     'photo_edit' => 'Edit',
     'video_scenes' => 'Find scenes',

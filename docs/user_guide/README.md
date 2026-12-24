@@ -7,12 +7,24 @@ Buka **Photo Restoration**, pilih foto, kemudian pilih tab:
 | Tab | Fungsi |
 |---|---|
 | Restore | Bersihkan foto; tanda calar dengan berus, atau hidupkan **Find scratches and cracks**, semak tanda merah, kemudian baiki |
+| Film | Pulihkan imbasan filem negatif lama. [Cara](#foto-daripada-filem-negatif) |
 | Color | Pilih warna terbaik daripada beberapa anggaran AI, kemudian laras. Atau warnakan dengan tangan. [Cara](#mewarna-foto) |
 | Faces | Pilih wajah yang hendak diperjelas. Wajah sangat kabur boleh menjadi orang lain |
 | Upscale | 2x–4x, HD, Full HD, 4K atau saiz sendiri, dengan atau tanpa kadar asal |
 | Edit | Pusing, potong, cahaya, warna, ketajaman dan bunyi, dengan undo dan redo |
 
 Untuk menggabungkan beberapa langkah, tekan **Continue with this result** selepas setiap satu. Foto berwarna: lakukan Color sebelum Upscale.
+
+### Foto daripada filem negatif
+
+Untuk imbasan filem yang menjadi kuning, biru atau tidak sekata cahayanya.
+
+1. Buka imbasan dan pilih **Film**. Cahaya diratakan dan lapisan warna yang hilang dikesan sendiri.
+2. Tekan **Restore colors with AI**. Selepas itu foto mengikut setiap pelaras.
+3. Di bawah *What do you know about this photo?*, pilih **White** dan klik pada baju atau kopiah putih. Pilih **Black** untuk rambut hitam, **Skin** untuk muka, dan **Another color** untuk kain yang anda ingat warnanya. Klik satu tanda untuk membuangnya.
+4. Klik pilihan yang sama sekali lagi untuk membandingkan dengan imbasan asal, kemudian tekan **Save this version**.
+
+Tandakan hanya apa yang anda pasti. Jika langit atau dinding cerah menjadi terlalu putih, tandakan dengan **Another color**. Jika lapisan yang salah dikesan, tukar *Lost layer*. Lapisan yang hilang tidak dapat dibaca semula, jadi warnanya ialah anggaran. Jika filem masih ada, imbasan baharu sebagai *Color Negative* tanpa pembetulan automatik mungkin lebih tepat.
 
 ### Mewarna foto
 

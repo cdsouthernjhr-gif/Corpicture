@@ -15,7 +15,7 @@ from ai_engine.core.imaging import load_image
 from ai_engine.inference.probe import CPU, DML
 from ai_engine.core.paths import ROOT
 from ai_engine.audio import restore
-from ai_engine.image import colorize, upscale
+from ai_engine.image import colorize, film, upscale
 from ai_engine.inference.tasks import MODELS, TASKS, models_for
 from ai_engine.video import movie
 
@@ -239,7 +239,11 @@ class JobQueue:
         # Colours the AI estimated before are used again, so new settings need no model.
         # Not for photos of a phone or a cloud server's user: nothing of those may stay behind.
         guest = self.colors is None or (self.data / "received").resolve() in Path(job["source_path"]).resolve().parents
-        colored = job["type"] == "photo_colorize" and not guest and colorize.kept(self.colors, job["source_path"]) is not None
+        colored = job["type"] == "photo_film" and not params["ai"]
+        if not guest and job["type"] == "photo_colorize":
+            colored = colorize.kept(self.colors, job["source_path"]) is not None
+        elif not guest and job["type"] == "photo_film":
+            colored = colored or film.kept(self.colors, job["source_path"], params["layer"]) is not None
         models = {} if colored else {name: self.models.path(name) for name in models_for(job["type"], params)}
         for name, path in models.items():
             if not path:
@@ -250,7 +254,7 @@ class JobQueue:
             need = task.ram(w, h, params)
         else:
             h, w = load_image(job["source_path"]).shape[:2]
-            need = colorize.ram_bytes_kept(w, h) if colored else task.ram(w, h)
+            need = (film if job["type"] == "photo_film" else colorize).ram_bytes_kept(w, h) if colored else task.ram(w, h)
         self.check_memory(need)
         temp = self.store().reserve(job["id"], {"photo_upscale": lambda: upscale.temp_bytes(w, h),
                                                  "video_restore": lambda: movie.temp_bytes(params),
