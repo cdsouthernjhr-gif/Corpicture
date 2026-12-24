@@ -523,6 +523,27 @@ def test_color_settings_are_shown_without_the_model(api, tmp_path):
     assert not list(tmp_path.rglob("colors/*.npy"))  # nothing is kept about a photo that was taken out
 
 
+def test_a_faded_photo_gets_contrast_and_gray_faces_get_skin():
+    from ai_engine.image import colorize
+    x = np.linspace(110, 170, 1200).round().astype(np.uint8)  # neither black nor white
+    faded = np.repeat(np.repeat(x[None], 900, 0)[..., None], 3, 2)
+    ab = np.zeros((512, 512, 2), np.float32)
+    ab[..., 0] = 6  # weak
+    p = {"strength": 1, "saturation": 0, "warmth": 0}
+    plain = colorize.finish(faded, ab, p, []).astype(int)
+    revived = colorize.finish(faded, ab, {**p, "revive": 1}, []).astype(int)
+    assert np.ptp(revived[450].mean(-1)) > 1.5 * np.ptp(plain[450].mean(-1))
+    tint = lambda a: a[450, 600, 0] - a[450, 600, 1]  # noqa: E731
+    assert tint(revived) > 1.4 * tint(plain) > 0
+    small = colorize.finish(faded[::3, ::3], ab, {**p, "revive": 1}, []).astype(int)
+    assert abs(small[150, 200] - revived[450, 600]).max() <= 8  # the preview shows what will be saved
+    box, blue, good = [[0.4, 0.4, 0.2, 0.2]], np.float32([5, -20]) + ab * 0, np.float32([17, 18]) + ab * 0
+    gray = np.full((512, 512), 65, np.float32)
+    face, kept = (colorize.natural_skin(c, gray, box, 0.8) for c in (blue, good))
+    assert face[256, 256].min() > 8 and (face[20, 20] == blue[20, 20]).all()  # only the face
+    assert np.abs(kept - good).max() < 2  # a good color stays
+
+
 def test_a_result_without_colors_is_not_saved(tmp_path):
     from ai_engine.core.errors import JobError
     from ai_engine.image import colorize

@@ -20,6 +20,13 @@ Untuk menggabungkan beberapa langkah, tekan **Continue with this result** selepa
 2. **By hand:** cat di atas satu kawasan, misalnya baju. Di bawah *Try on the last painted area*, klik warna untuk mencubanya pada kawasan itu. Warna ini dipilih supaya sepadan dengan kecerahan tempat itu. *AI's estimate* muncul selepas AI color pernah dijalankan pada foto itu.
 3. **Take a color from another photo:** jika anda ada foto berwarna orang, baju atau rumah yang sama, ambil warnanya dari situ. Inilah cara paling hampir dengan warna sebenar.
 
+**Jika warna masih pudar:**
+
+- Pilih **Vivid**, kemudian naikkan *Revive faded photo*. Foto pudar perlukan hitam dan putih yang kuat dahulu; menaikkan Intensity sahaja membuat warna bertompok.
+- Jika muka kelabu atau oren, laras *Natural skin on faces*. Ia hanya memberi warna kulit yang biasa, bukan warna sebenar orang itu.
+- Imbas foto asal dengan pengimbas (300–600 dpi). Gambar yang diambil dengan telefon selalunya lebih pucat dan ada pantulan cahaya.
+- Urutan terbaik: Restore (calar) → Color → Upscale.
+
 Tiada sesiapa, termasuk AI, boleh membaca warna asal daripada foto hitam putih. Ingatan keluarga dan foto berwarna yang lain ialah rujukan terbaik.
 
 Pada perbandingan sebelum/selepas: seret garis, tatal untuk zum, atau tekan ikon untuk paparan bersebelahan dan skrin penuh.

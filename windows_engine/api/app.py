@@ -41,7 +41,7 @@ from ..storage.temp import GB
 from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
 from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
@@ -86,6 +86,8 @@ class ColorizeParams(BaseModel):
     strength: float = Field(0.8, ge=0, le=1.5)
     saturation: float = Field(0, ge=-1, le=1)
     warmth: float = Field(0, ge=-1, le=1)
+    revive: float = Field(0, ge=0, le=1)  # black, white and contrast for a faded photo, and no weak colours
+    skin: float = Field(0, ge=0, le=1)  # natural skin on faces that the AI left gray
     version: int | None = Field(None, ge=0, lt=len(colorize.WAYS))  # which estimate of the AI; None: the first good one
 
 

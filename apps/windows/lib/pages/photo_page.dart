@@ -47,7 +47,8 @@ class PhotoPage extends StatefulWidget {
 
 class _PhotoPageState extends State<PhotoPage> {
   bool clean = false;
-  double strength = 0.8, warmth = 0, saturation = 0;
+  // The settings of Vivid: old photos are mostly faded, and colors on them look faded too.
+  double strength = 1.1, warmth = 0.05, saturation = 0.2, revive = 0.9, skin = 0.8;
   String size = '4x'; // of the upscaled photo
   bool keepAspect = true;
   final _w = TextEditingController(), _h = TextEditingController();
@@ -81,7 +82,14 @@ class _PhotoPageState extends State<PhotoPage> {
   List<(int, Uint8List)> versions = const []; // what the AI made of this photo
   int? version; // the chosen one; null is the first
 
-  Json get _look => {'strength': strength, 'saturation': saturation, 'warmth': warmth, 'version': version};
+  Json get _look => {
+    'strength': strength,
+    'saturation': saturation,
+    'warmth': warmth,
+    'revive': revive,
+    'skin': skin,
+    'version': version,
+  };
 
   Future<void> _loadVersions(int id) async {
     try {
@@ -141,11 +149,13 @@ class _PhotoPageState extends State<PhotoPage> {
     });
   }
 
-  void _setLook(double newStrength, double newSaturation, double newWarmth) {
+  void _setLook({double? strength, double? saturation, double? warmth, double? revive, double? skin}) {
     setState(() {
-      strength = newStrength;
-      saturation = newSaturation;
-      warmth = newWarmth;
+      this.strength = strength ?? this.strength;
+      this.saturation = saturation ?? this.saturation;
+      this.warmth = warmth ?? this.warmth;
+      this.revive = revive ?? this.revive;
+      this.skin = skin ?? this.skin;
       changed = true;
     });
     final id = s.mediaId!;
@@ -275,6 +285,8 @@ class _PhotoPageState extends State<PhotoPage> {
       strength = value('strength', 0.8);
       saturation = value('saturation', 0);
       warmth = value('warmth', 0);
+      revive = value('revive', 0);
+      skin = value('skin', 0);
       version = p['version'] as int?;
       unawaited(_loadVersions(s.mediaId!));
     }
@@ -696,10 +708,17 @@ class _PhotoPageState extends State<PhotoPage> {
   ];
 
   static const _fromPhotos = 'Your photos';
-  static const _looks = {'Natural': (0.8, 0.0, 0.0), 'Soft': (0.55, -0.1, 0.1), 'Vivid': (1.1, 0.4, 0.1)};
+  static const _looks = {
+    // strength, saturation, warmth, revive, skin
+    'Vivid': (1.1, 0.2, 0.05, 0.9, 0.8),
+    'Natural': (0.95, 0.0, 0.0, 0.6, 0.7),
+    'Soft': (0.55, -0.1, 0.1, 0.3, 0.5),
+  };
 
   List<Widget> _colorize(bool waiting, bool showResult, TextStyle muted) {
-    final look = _looks.entries.where((e) => e.value == (strength, saturation, warmth)).firstOrNull?.key ?? 'Custom';
+    final look =
+        _looks.entries.where((e) => e.value == (strength, saturation, warmth, revive, skin)).firstOrNull?.key ??
+        'Custom';
     return [
       if (showResult && versions.length > 1) ...[
         const Text('The AI made these colors. Click the best one.'),
@@ -713,7 +732,7 @@ class _PhotoPageState extends State<PhotoPage> {
                 key: ValueKey('version-$i'),
                 onTap: () {
                   version = i;
-                  _setLook(strength, saturation, warmth);
+                  _setLook();
                 },
                 child: Container(
                   width: 148,
@@ -741,25 +760,43 @@ class _PhotoPageState extends State<PhotoPage> {
             ChoiceChip(
               label: Text(e.key),
               selected: look == e.key,
-              onSelected: (_) => _setLook(e.value.$1, e.value.$2, e.value.$3),
+              onSelected: (_) => _setLook(
+                strength: e.value.$1,
+                saturation: e.value.$2,
+                warmth: e.value.$3,
+                revive: e.value.$4,
+                skin: e.value.$5,
+              ),
             ),
           ChoiceChip(label: const Text('Custom'), selected: look == 'Custom', onSelected: null),
         ],
       ),
       const SizedBox(height: 14),
+      Text('Revive faded photo: ${(revive * 100).round()}%'),
+      Slider(
+        value: revive,
+        divisions: 20,
+        onChanged: (v) => _setLook(revive: (v * 100).round() / 100),
+      ),
+      Text('Natural skin on faces: ${(skin * 100).round()}%'),
+      Slider(
+        value: skin,
+        divisions: 20,
+        onChanged: (v) => _setLook(skin: (v * 100).round() / 100),
+      ),
       Text('Intensity: ${(strength * 100).round()}%'),
       Slider(
         value: strength,
         max: 1.5,
         divisions: 30,
-        onChanged: (v) => _setLook((v * 100).round() / 100, saturation, warmth),
+        onChanged: (v) => _setLook(strength: (v * 100).round() / 100),
       ),
       Text('Saturation: ${(saturation * 100).round()}%'),
       Slider(
         value: saturation,
         min: -1,
         divisions: 20,
-        onChanged: (v) => _setLook(strength, (v * 100).round() / 100, warmth),
+        onChanged: (v) => _setLook(saturation: (v * 100).round() / 100),
       ),
       Text(
         warmth == 0 ? 'Tone: neutral' : 'Tone: ${(warmth.abs() * 100).round()}% ${warmth > 0 ? 'warmer' : 'cooler'}',
@@ -768,7 +805,7 @@ class _PhotoPageState extends State<PhotoPage> {
         value: warmth,
         min: -1,
         divisions: 20,
-        onChanged: (v) => _setLook(strength, saturation, (v * 100).round() / 100),
+        onChanged: (v) => _setLook(warmth: (v * 100).round() / 100),
       ),
       const SizedBox(height: 10),
       FilledButton(

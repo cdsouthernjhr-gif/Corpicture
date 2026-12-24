@@ -1,5 +1,9 @@
 # Perubahan
 
+## 0.9.4 (24 Disember 2026)
+
+- **Warna lebih jelas pada foto pudar (Windows):** *Revive faded photo* memulihkan hitam, putih dan kontras foto, menguatkan warna yang lemah dan menjadikan baju putih kurang bertompok. *Natural skin on faces* memberi warna kulit pada muka yang dibiarkan kelabu oleh AI. *Vivid* kini pilihan permulaan.
+
 ## 0.9.3 (24 Disember 2026)
 
 - Diperbaiki: Dashboard dan Hardware menyatakan Python, Git atau Flutter "not found". Aplikasi membawa Python dan FFmpeg sendiri, jadi alat itu tidak lagi disemak dalam aplikasi.

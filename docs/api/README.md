@@ -30,7 +30,7 @@ Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan 
 
 Ralat: `{"detail", "code", "cause", "fix", "retry"}`. Kod penuh ada dalam `ai_engine/core/errors.py`.
 
-Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`, `version`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
+Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`, `revive`, `skin`, `version`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
 
 Pratonton warna, tanpa kerja baharu dan tanpa model. Jawapan mengandungi JPEG dalam base64.
 

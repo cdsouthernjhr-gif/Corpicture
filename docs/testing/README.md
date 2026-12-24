@@ -8,7 +8,7 @@
 | Emulator Android 14 x86_64, 4 GB | Aplikasi, AI pada telefon, PC jauh, Cloud |
 | Linux, Intel Xeon 2.3 GHz, 4 teras, 16 GB | Enjin, media sebenar, GFPGAN, pelayan Cloud |
 
-**Pada PC sebenar pengguna (Windows, Dell):** aplikasi dipasang, dibuka dan boleh mewarna foto; AI color memberi hasil kelabu pada satu foto. Punca ditemui dan dibaiki dalam 0.9.2 menggunakan salinan foto itu; pembaikan belum disahkan pada PC tersebut.
+**Pada PC sebenar pengguna (Windows, Dell):** aplikasi dipasang, dibuka dan boleh mewarna foto; AI color memberi hasil kelabu pada satu foto. Punca ditemui dan dibaiki dalam 0.9.2 menggunakan salinan foto itu; pengguna mengesahkan foto itu berwarna dalam 0.9.3, tetapi pudar. Add color mengambil 62–74 s pada PC itu.
 
 **Belum pernah diuji:** kerja lain pada PC itu, HDD, Windows 10/11 edisi biasa, Intel GPU, telefon sebenar, suhu dan bateri sebenar, Wi-Fi rumah, dan pelayan di internet. Mesin CI menggunakan SSD dan pemproses pelayan, jadi PC anda mungkin lebih perlahan.
 
