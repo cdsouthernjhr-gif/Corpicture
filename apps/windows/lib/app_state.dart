@@ -231,6 +231,9 @@ class AppState extends ChangeNotifier {
       'strength': 1.1,
       'warmth': 0.0,
       'contrast': 0.4,
+      'dust': 0.5,
+      'lines': 0.5,
+      'grain': 0.3,
       'points': <Json>[],
     },
   );
@@ -469,8 +472,9 @@ class AppState extends ChangeNotifier {
   Future<Json> editPreview(int id, Json params) async =>
       await api!.send('POST', '/media/$id/edit/preview', params) as Json;
 
-  Future<Json> filmPreview(int id, Json params) async =>
-      await api!.send('POST', '/media/$id/film/preview', params) as Json;
+  /// [marks]: what is removed as dust is shown in red.
+  Future<Json> filmPreview(int id, Json params, {bool marks = false}) async =>
+      await api!.send('POST', '/media/$id/film/preview${marks ? '?marks=true' : ''}', params) as Json;
 
   Future<Uint8List> colorPreview(int id, Json look) async =>
       base64Decode((await api!.send('POST', '/media/$id/color/preview', look) as Json)['jpeg'] as String);

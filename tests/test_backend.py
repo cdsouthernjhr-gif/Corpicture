@@ -599,6 +599,47 @@ def test_film_with_a_lost_layer(api, tmp_path):
     assert not list(tmp_path.rglob("colors/*"))
 
 
+def test_film_is_cleaned(api, tmp_path):
+    from ai_engine.image import film, film_clean
+    _, scan = faded_film()
+    rng = np.random.default_rng(1)
+    clean = (scan + rng.normal(0, 2, scan.shape)).clip(0, 255)
+    dirty, places = clean.copy(), [(60, 300), (120, 480), (200, 300), (330, 150), (370, 420)]
+    for y, x in places:
+        dirty[y - 1:y + 2, x - 1:x + 2] = np.maximum(dirty[y - 1:y + 2, x - 1:x + 2] + 70, 235)
+    dirty[:, 401] += 4  # a faint line from top to bottom
+    clean, dirty = (x.clip(0, 255).round().astype(np.uint8) for x in (clean, dirty))
+    Image.fromarray(dirty).save(tmp_path / "d.png")
+    plain = {**film.PLAIN, "dust": 0.5}
+    lost = film.seen(tmp_path / "d.png", "auto")[3]
+    assert lost == 2
+    small, cleaner = film.cleaned(tmp_path / "d.png", plain, lost)
+    at = lambda x: np.array([x[y, c, :2].astype(int) for y, c in places])  # noqa: E731
+    assert np.abs(at(dirty) - at(clean)).mean() > 30 and np.abs(at(small) - at(clean)).mean() < 12
+    assert cleaner.mask.mean() < 0.03
+    # A larger scan is cleaned in rows with what was found in the small one.
+    large = np.repeat(np.repeat(dirty, 2, 0), 2, 1)
+    rows = np.concatenate([cleaner.apply(large[y:y + 100], y, 800) for y in range(0, 800, 100)])
+    assert np.abs(at(rows[::2, ::2]) - at(clean)).mean() < 25
+    line = lambda x: (x[:, 401].astype(float) - (x[:, 397].astype(float) + x[:, 405]) / 2)[:, :2].mean()  # noqa: E731
+    left = line(film.cleaned(tmp_path / "d.png", {**plain, "lines": 1}, lost)[0]) - line(clean)
+    assert line(dirty) - line(clean) > 3 and abs(left) < 0.5 * (line(dirty) - line(clean))
+    assert film.cleaned(tmp_path / "d.png", film.PLAIN, lost)[1] is None
+    calm = film_clean.smooth(dirty, 0.8, lost)
+    assert film_clean.grain(calm)[0] < film_clean.grain(dirty)[0] * 0.7
+    # The red marks are only shown, and a small mark changes only its surroundings.
+    _, media = add_photo(api, tmp_path / "d.png")
+    url, p = f"/media/{media['id']}/film/preview", {"ai": 0, "skin": 0}
+    a, b = picture(api.post(url, json=p)), picture(api.post(url + "?marks=true", json=p))
+    assert b[60, 300, 0] - b[60, 300, 1] > 120 and np.abs(a - b)[200:240, 20:60].mean() < 6
+    changed = []
+    for size in (0.05, 0.5):
+        point = {"x": 0.5, "y": 0.5, "kind": "color", "color": "#c03028", "size": size}
+        changed.append((np.abs(picture(api.post(url, json={**p, "points": [point]})) - a).max(2) > 12).mean())
+    assert 0 < changed[0] < changed[1] / 2
+    assert api.post(url, json={**p, "points": [{**point, "size": 2}]}).status_code == 422
+
+
 def test_a_result_without_colors_is_not_saved(tmp_path):
     from ai_engine.core.errors import JobError
     from ai_engine.image import colorize

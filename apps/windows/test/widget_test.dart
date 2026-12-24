@@ -178,7 +178,8 @@ class FakeApi implements Api {
         {'version': 1, 'jpeg': _pixel},
         {'version': 3, 'jpeg': _pixel},
       ],
-      '/media/1/film/preview' => {'jpeg': _pixel, 'lost': 'blue', 'ai_ready': jobsDone},
+      '/media/1/film/preview' ||
+      '/media/1/film/preview?marks=true' => {'jpeg': _pixel, 'lost': 'blue', 'ai_ready': jobsDone},
       '/media/1/tint/suggest' => <String, dynamic>{'light': 15.0, 'color': '#5a4030'},
       '/media/1/edit/preview' ||
       '/media/1/color/preview' ||
@@ -499,6 +500,14 @@ void main() {
     final point = ((api.lastBody! as Json)['points'] as List).single as Json;
     expect(point['kind'], 'white');
     expect(point['x'], closeTo(0.5, 0.01));
+    expect(point['size'], 0.3);
+    final reach = tester.getSize(find.byKey(const ValueKey('film-reach'))).width;
+    await tester.tapAt(tester.getTopLeft(find.byKey(const ValueKey('film-size'))) + const Offset(40, 24));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    final smaller = ((api.lastBody! as Json)['points'] as List).single as Json;
+    expect(smaller['size'], lessThan(0.15));
+    expect(tester.getSize(find.byKey(const ValueKey('film-reach'))).width, lessThan(reach));
     await tester.tap(find.byKey(const ValueKey('film-point-0')));
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();

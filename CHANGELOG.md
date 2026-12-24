@@ -1,5 +1,10 @@
 # Perubahan
 
+## 0.11.0 (24 Disember 2026)
+
+- **Film:** membuang habuk, serat dan garisan lurus yang halus, serta mengurangkan bintik. Suis *Show in red what is removed* menunjukkan tempat yang dibaiki.
+- **Film:** setiap tanda kini mempunyai kawasan sendiri (*Reach of a mark*), dengan bulatan pada foto. Tanda **Skin** tidak lagi merebak ke kain dan lantai.
+
 ## 0.10.0 (24 Disember 2026)
 
 - **Film (Windows):** halaman baharu untuk foto yang diimbas daripada filem negatif lama. Ia mengesan lapisan warna yang sudah hilang dan membinanya semula, meratakan cahaya antara tengah dan tepi, dan membetulkan warna mengikut tempat yang anda tanda sebagai putih, hitam, kulit atau warna lain. Semua dengan pratonton langsung. Warna daripada AI pilihan sahaja dan menggunakan model Color.

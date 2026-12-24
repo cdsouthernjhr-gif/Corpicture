@@ -24,6 +24,9 @@ Untuk imbasan filem yang menjadi kuning, biru atau tidak sekata cahayanya.
 3. Di bawah *What do you know about this photo?*, pilih **White** dan klik pada baju atau kopiah putih. Pilih **Black** untuk rambut hitam, **Skin** untuk muka, dan **Another color** untuk kain yang anda ingat warnanya. Klik satu tanda untuk membuangnya.
 4. Klik pilihan yang sama sekali lagi untuk membandingkan dengan imbasan asal, kemudian tekan **Save this version**.
 
+5. Jika tanda turut mengubah benda lain, kecilkan *Reach of a mark*. Bulatan menunjukkan kawasan tanda terakhir.
+6. *Remove dust and hairs* membuang habuk. Hidupkan *Show in red what is removed* untuk menyemaknya. Kurangkan jika corak kain atau perhiasan turut ditanda merah. Calar yang tinggal boleh dibaiki di **Restore** selepas *Continue with this result*.
+
 Tandakan hanya apa yang anda pasti. Jika langit atau dinding cerah menjadi terlalu putih, tandakan dengan **Another color**. Jika lapisan yang salah dikesan, tukar *Lost layer*. Lapisan yang hilang tidak dapat dibaca semula, jadi warnanya ialah anggaran. Jika filem masih ada, imbasan baharu sebagai *Color Negative* tanpa pembetulan automatik mungkin lebih tepat.
 
 ### Mewarna foto

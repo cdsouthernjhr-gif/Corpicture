@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,6 +29,9 @@ class _FilmPageState extends State<FilmPage> {
   bool aiReady = false, known = false; // known: the first answer has come
   String? kind; // what the next click marks
   String color = '#7a4c9c', group = 'Clothes';
+  // How far a mark reaches, as a part of the longest side of the photo.
+  final sizes = {'white': 0.3, 'black': 0.3, 'skin': 0.08, 'color': 0.15};
+  bool showDust = false;
   int? seenJob; // the last finished job this page has shown
   bool saved = false;
   int _request = 0;
@@ -55,7 +59,7 @@ class _FilmPageState extends State<FilmPage> {
     final request = ++_request;
     _wait = Timer(const Duration(milliseconds: 80), () async {
       try {
-        final r = await s.filmPreview(s.mediaId!, now);
+        final r = await s.filmPreview(s.mediaId!, now, marks: showDust);
         if (mounted && request == _request) {
           setState(() {
             picture = base64Decode(r['jpeg'] as String);
@@ -84,7 +88,20 @@ class _FilmPageState extends State<FilmPage> {
     _set({
       'points': [
         ...points,
-        {'x': x, 'y': y, 'kind': kind, 'color': kind == 'color' ? color : null},
+        {'x': x, 'y': y, 'kind': kind, 'color': kind == 'color' ? color : null, 'size': sizes[kind]},
+      ],
+    });
+  }
+
+  /// Sets the reach of the next marks of this kind, and of the last mark if it is one.
+  void _reach(double v) {
+    sizes[kind!] = (v * 100).round() / 100;
+    final last = points.lastOrNull;
+    if (last?['kind'] != kind) return setState(() {});
+    _set({
+      'points': [
+        ...points.take(points.length - 1),
+        {...last!, 'size': sizes[kind]},
       ],
     });
   }
@@ -130,6 +147,8 @@ class _FilmPageState extends State<FilmPage> {
                 fit: StackFit.expand,
                 children: [
                   Image.memory(picture!, fit: BoxFit.fill, gaplessPlayback: true),
+                  if (points.lastOrNull case final last? when last['kind'] == kind)
+                    _circle(last, box, (last['size'] as num) * math.max(box.maxWidth, box.maxHeight)),
                   for (final (i, p) in points.indexed)
                     Positioned(
                       left: (p['x'] as num) * box.maxWidth - 11,
@@ -161,6 +180,23 @@ class _FilmPageState extends State<FilmPage> {
       ),
     );
   }
+
+  /// How far the last mark reaches.
+  Widget _circle(Json p, BoxConstraints box, double r) => Positioned(
+    left: (p['x'] as num) * box.maxWidth - r,
+    top: (p['y'] as num) * box.maxHeight - r,
+    width: 2 * r,
+    height: 2 * r,
+    child: IgnorePointer(
+      child: DecoratedBox(
+        key: const ValueKey('film-reach'),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.orange.withValues(alpha: 0.6)),
+        ),
+      ),
+    ),
+  );
 
   static String _colorOf(Json p) => switch (p['kind']) {
     'white' => '#ffffff',
@@ -317,6 +353,19 @@ class _FilmPageState extends State<FilmPage> {
                     ],
                   ),
                 ],
+                if (kind != null) ...[
+                  const SizedBox(height: 10),
+                  Text('Reach of a mark: ${(sizes[kind]! * 100).round()}%'),
+                  Slider(
+                    key: const ValueKey('film-size'),
+                    value: sizes[kind]!,
+                    min: 0.02,
+                    max: 0.6,
+                    divisions: 58,
+                    onChanged: _reach,
+                  ),
+                  Text('The circle shows the last mark. Make it smaller if other things change too.', style: muted),
+                ],
                 if (points.isNotEmpty)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -326,6 +375,19 @@ class _FilmPageState extends State<FilmPage> {
                     ),
                   ),
                 const SizedBox(height: 14),
+                _slider('dust', 'Remove dust and hairs', _percent('dust')),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Show in red what is removed'),
+                  value: showDust,
+                  onChanged: (v) {
+                    setState(() => showDust = v);
+                    _load();
+                  },
+                ),
+                _slider('lines', 'Remove straight lines', _percent('lines')),
+                _slider('grain', 'Less grain', _percent('grain')),
                 _slider('even', 'Even light', _percent('even')),
                 _slider('ai', 'Colors by AI', _percent('ai'), enabled: !noModel),
                 _slider('skin', 'Natural skin on faces', _percent('skin')),

@@ -41,7 +41,7 @@ from ..storage.temp import GB
 from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
 from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
@@ -113,6 +113,7 @@ class FilmPoint(BaseModel):
     x: float = Field(ge=0, le=1)  # part of the width and height
     y: float = Field(ge=0, le=1)
     kind: str = Field(pattern="^(white|black|skin|color)$")
+    size: float | None = Field(None, ge=0.02, le=0.6)  # how far it reaches, as a part of the longest side
     color: str | None = Field(None, pattern="^#[0-9a-f]{6}$")
 
     @model_validator(mode="after")
@@ -130,6 +131,9 @@ class FilmParams(BaseModel):
     strength: float = Field(1.1, ge=0, le=2)
     warmth: float = Field(0, ge=-1, le=1)
     contrast: float = Field(0.4, ge=0, le=1)
+    dust: float = Field(0.5, ge=0, le=1)  # dust and hairs to remove; more finds more, and more that is no dust
+    lines: float = Field(0.5, ge=0, le=1)
+    grain: float = Field(0.3, ge=0, le=1)
     points: list[FilmPoint] = Field([], max_length=24)
 
 
@@ -493,9 +497,9 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
         return as_jpeg(out)
 
     @app.post("/media/{mid}/film/preview", dependencies=auth)
-    def film_preview(mid: int, body: FilmParams):
+    def film_preview(mid: int, body: FilmParams, marks: bool = False):
         """The film with these settings. The colors of the AI are in it once it has looked at the film."""
-        rgb, facts = film.preview(queue.colors, photo_file(mid), body.model_dump())
+        rgb, facts = film.preview(queue.colors, photo_file(mid), body.model_dump(), marks)
         return {**as_jpeg(rgb), **facts}
 
     @app.get("/media/{mid}/color/versions", dependencies=auth)

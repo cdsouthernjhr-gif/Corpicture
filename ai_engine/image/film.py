@@ -4,9 +4,10 @@ Old film loses one of its three colour layers first, and light gets in from the 
 any more, or even an inverted one, so no colour slider can bring it back. This tool
 
 1. finds the layer without a picture (broken_layer),
+1b. removes dust, lines and grain (film_clean.py),
 2. makes the light even from the middle to the sides, separately in each good layer,
 3. builds the colours again from the real difference between the good layers, and from an estimate by the AI if there is one,
-4. follows places the user marked: "this is white", "this is black", "this is skin", "this has that colour".
+4. follows places the user marked: "this is white", "this is black", "this is skin", "this has that colour". Each mark has its own reach.
 
 Everything is worked out on a small photo (Plan) and then used on the large one, so the preview shows what will be saved.
 """
@@ -18,12 +19,13 @@ import numpy as np
 from PIL import Image
 
 from ..core.imaging import load_image, save_result
-from . import colorize
+from . import colorize, film_clean
 
 NET = colorize.NET
 STRIP = 512
 SMALL = 1000
 LAYERS = ("red", "green", "blue")
+REACH = {"white": 0.3, "black": 0.3, "skin": 0.08, "color": 0.15}  # of a mark, as a part of the longest side
 NOTE = "Restored from film. One colour layer may have been lost; its colours are estimates, not the verified original colours."
 
 
@@ -118,7 +120,7 @@ class Plan:
             for q in p["points"]:
                 cx, cy = int(np.clip(q["x"] * w, 0, w - 1)), int(np.clip(q["y"] * h, 0, h - 1))
                 here = np.median(done[max(0, cy - r):cy + r + 1, max(0, cx - r):cx + r + 1].reshape(-1, 3), 0)
-                self.points.append((q["x"], q["y"], here, self._target(q, here) - here))
+                self.points.append((q["x"], q["y"], here, self._target(q, here) - here, q.get("size") or REACH[q["kind"]]))
 
     @staticmethod
     def _target(q, here):
@@ -165,10 +167,10 @@ class Plan:
         yy = ((np.arange(y0, y1, dtype=np.float32) + 0.5) / long)[:, None]
         total, move = np.full(lab.shape[:2], 0.25, np.float32), np.zeros_like(lab)
         reach = np.zeros(lab.shape[:2], np.float32)
-        for px, py, here, by in self.points:
+        for px, py, here, by, size in self.points:
             far = (xx - px * w / long) ** 2 + (yy - py * h / long) ** 2
             unlike = ((lab[..., 0] - here[0]) / 17) ** 2 + ((lab[..., 1] - here[1]) ** 2 + (lab[..., 2] - here[2]) ** 2) / 15 ** 2
-            m = np.exp(-0.5 * (unlike + far / 0.3 ** 2)).astype(np.float32)
+            m = np.exp(-0.5 * (unlike + far / size ** 2)).astype(np.float32)
             total += m ** 2
             reach = np.maximum(reach, m)
             move += (m ** 2)[..., None] * by
@@ -189,7 +191,8 @@ class Plan:
         return out
 
 
-PLAIN = {"layer": "auto", "even": 0.75, "ai": 0, "skin": 0, "strength": 0, "warmth": 0, "contrast": 0, "points": []}
+PLAIN = {"layer": "auto", "even": 0.75, "ai": 0, "skin": 0, "strength": 0, "warmth": 0, "contrast": 0, "points": [],
+         "dust": 0, "lines": 0, "grain": 0}
 
 
 def picture(small, layer="auto"):
@@ -213,14 +216,42 @@ def kept(folder, source, layer):
 
 @functools.lru_cache(maxsize=2)
 def _seen(path, _, layer):
-    """The small photo, the gray picture of it and the faces. Kept, because every move of a slider needs them."""
+    """The small photo, the gray picture of it, the faces and the lost layer. Kept, because every slider needs them."""
     small = colorize.small_photo(path, SMALL)[0]
     gray = picture(small, layer)
-    return small, gray, colorize.face_boxes(gray)
+    lost = LAYERS.index(layer) if layer in LAYERS else broken_layer(small / np.float32(255)) if layer == "auto" else None
+    return small, gray, colorize.face_boxes(gray), lost
 
 
 def seen(path, layer):
     return _seen(str(path), os.stat(path).st_mtime_ns, layer)
+
+
+@functools.lru_cache(maxsize=1)
+def _damage(path, _, layer, lost):
+    work = colorize.small_photo(path, film_clean.WORK)[0]
+    return film_clean.Damage(work, picture(work, "none" if lost is None else LAYERS[lost]), lost)
+
+
+@functools.lru_cache(maxsize=3)
+def _cleaned(path, time, layer, lost, dust, lines):
+    """The small photo without dust and lines, and what removes them from the large one."""
+    small = colorize.small_photo(path, SMALL)[0]
+    if not dust and not lines:
+        return small, None
+    damage = _damage(path, time, layer, lost)
+    cleaner = film_clean.Cleaner(damage, dust, lines, _part)
+    work = cleaner.apply(damage.rgb, 0, damage.rgb.shape[0])
+    return cv2.resize(work, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_AREA), cleaner
+
+
+def cleaned(path, p, lost):
+    return _cleaned(str(path), os.stat(path).st_mtime_ns, p["layer"], lost, p["dust"], p["lines"])
+
+
+@functools.lru_cache(maxsize=2)
+def _smooth(path, time, layer, lost, dust, lines, strength):
+    return film_clean.smooth(_cleaned(path, time, layer, lost, dust, lines)[0], strength, lost)
 
 
 def estimate(session, gray):
@@ -233,9 +264,11 @@ def estimate(session, gray):
 
 def run(session, job, progress, check):
     p, folder = job["params"], job.get("colors")
-    rgb = load_image(job["source"])
     progress(0, 10)
-    small, gray, boxes = seen(job["source"], p["layer"])
+    _, gray, boxes, lost = seen(job["source"], p["layer"])
+    check()
+    small, cleaner = cleaned(job["source"], p, lost)
+    named = {**p, "layer": "none" if lost is None else LAYERS[lost]}
     check()
     ab = None
     if p["ai"]:
@@ -246,17 +279,31 @@ def run(session, job, progress, check):
                 path = _kept_file(folder, job["source"], p["layer"])
                 colorize.write(path, ab)
     check()
-    progress(6, 10)
-    out = Plan(small, p, ab, boxes).apply(rgb, lambda done, total: progress(6 + 4 * done / total, 10), check)
+    progress(5, 10)
+    rgb = load_image(job["source"])
+    if cleaner:
+        rgb = np.array(rgb)
+        for y in range(0, len(rgb), STRIP):
+            rgb[y:y + STRIP] = cleaner.apply(rgb[y:y + STRIP], y, len(rgb))
+            check()
+    rgb = film_clean.smooth(rgb, p["grain"], lost, lambda done, total: progress(5 + 3 * done / total, 10), check)
+    out = Plan(small, named, ab, boxes).apply(rgb, lambda done, total: progress(8 + 2 * done / total, 10), check)
     return save_result(Image.fromarray(out), job["out_dir"], job["source"], "film", f"job-{job['id']}", NOTE)
 
 
-def preview(folder, path, p):
-    """The photo with these settings, and what was found: the lost layer and whether the AI already looked at it."""
-    small, _, boxes = seen(path, p["layer"])
+def preview(folder, path, p, marks=False):
+    """The photo with these settings, and what was found: the lost layer and whether the AI already looked at it.
+    marks: shows in red what is removed as dust."""
+    _, _, boxes, lost = seen(path, p["layer"])
+    small, cleaner = cleaned(path, p, lost)
     ab = kept(folder, path, p["layer"]) if folder else None
-    plan = Plan(small, p, ab, boxes)
-    return plan.apply(small), {"lost": None if plan.lost is None else LAYERS[plan.lost], "ai_ready": ab is not None}
+    name = None if lost is None else LAYERS[lost]
+    calm = _smooth(str(path), os.stat(path).st_mtime_ns, p["layer"], lost, p["dust"], p["lines"], p["grain"])
+    out = Plan(small, {**p, "layer": name or "none"}, ab, boxes).apply(calm)
+    if marks and cleaner:
+        h, w = out.shape[:2]
+        out[cv2.resize(cleaner.mask, (w, h), interpolation=cv2.INTER_AREA) > 0] = (255, 40, 40)
+    return out, {"lost": name, "ai_ready": ab is not None}
 
 
 def models(params):
@@ -264,9 +311,9 @@ def models(params):
 
 
 def ram_bytes(width, height):
-    return width * height * 10 + 1600 * 1024**2
+    return width * height * 13 + 1800 * 1024**2
 
 
 def ram_bytes_kept(width, height):
     """Without the model."""
-    return width * height * 10 + 300 * 1024**2
+    return width * height * 13 + 700 * 1024**2

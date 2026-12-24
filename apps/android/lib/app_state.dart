@@ -9,7 +9,7 @@ import 'package:shared_ui/shared_ui.dart';
 import 'device.dart';
 import 'store.dart';
 
-const appVersion = '0.10.0';
+const appVersion = '0.11.0';
 const writtenBy = 'RestoreAI Studio for Android $appVersion';
 
 const mediaTypes = {
