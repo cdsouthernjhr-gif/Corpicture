@@ -470,6 +470,95 @@ def test_tint_changes_colour_but_not_light(api, tmp_path):
     assert np.abs(light[0] - light[1]).max() <= 4
 
 
+def gray_photo(path):
+    gray = np.repeat(np.tile(np.linspace(30, 220, 400, dtype=np.uint8), (300, 1))[..., None], 3, axis=2)
+    Image.fromarray(gray).save(path)
+    return gray
+
+
+def picture(answer):
+    import base64
+    import io
+    return np.asarray(Image.open(io.BytesIO(base64.b64decode(answer.json()["jpeg"])))).astype(int)
+
+
+def test_color_settings_are_shown_without_the_model(api, tmp_path):
+    """The estimate of the AI is kept, so the sliders and a new version need no model. None is installed here."""
+    from ai_engine.image import colorize
+    gray_photo(tmp_path / "g.png")
+    _, media = add_photo(api, tmp_path / "g.png")
+    url, look = f"/media/{media['id']}/color/preview", {"strength": 1, "saturation": 0, "warmth": 0}
+    r = api.post(url, json=look)
+    assert r.status_code == 409 and "Add color once" in r.json()["detail"]
+    ab = np.zeros((4, 512, 512, 2), np.float32)  # the first way gave no colors
+    ab[1, ..., 0] = 30  # red
+    ab[3, ..., 1] = -40  # blue
+    colorize.keep(api.app.state.queue.colors, tmp_path / "g.png", ab)
+    strong, soft = (picture(api.post(url, json={**look, "strength": v})) for v in (1, 0.4))
+    choice = api.get(f"/media/{media['id']}/color/versions").json()
+    assert [v["version"] for v in choice] == [1, 3] and max(choice[0]["width"], choice[0]["height"]) <= 240
+    blue = picture(api.post(url, json={**look, "version": 3}))[150, 200]
+    assert blue[2] > blue[0] + 30
+    red = [(p[150, 200, 0] - p[150, 200, 1]) for p in (soft, strong)]
+    assert 5 < red[0] < red[1] - 15
+    body = {"media_id": media["id"], "type": "photo_colorize", "params": look}
+    job = wait(api, api.post("/jobs", json=body).json()["id"], "done", "failed")
+    assert job["status"] == "done", job
+    assert np.abs(np.asarray(Image.open(job["output_path"])).astype(int)[150, 200] - strong[150, 200]).max() < 8
+    gray_photo(tmp_path / "g.png")
+    import os
+    os.utime(tmp_path / "g.png", (1, 1))  # another photo in the same place
+    assert api.post(url, json=look).status_code == 409
+    assert api.delete(f"/media/{media['id']}").status_code == 204
+    assert not list(tmp_path.rglob("colors/*.npy"))  # nothing is kept about a photo that was taken out
+
+
+def test_a_result_without_colors_is_not_saved(tmp_path):
+    from ai_engine.core.errors import JobError
+    from ai_engine.image import colorize
+    gray_photo(tmp_path / "g.png")
+
+    class Broken:
+        def run(self, _, x):
+            out = np.zeros((1, 2, 512, 512), np.float32)
+            out[..., :40, -40:] = 50  # only a corner
+            return [out]
+
+    job = {"id": 1, "source": str(tmp_path / "g.png"), "out_dir": str(tmp_path / "out"), "colors": str(tmp_path / "colors"),
+           "params": {"strength": 1, "saturation": 0, "warmth": 0}}
+    with pytest.raises(JobError) as e:
+        colorize.run(Broken(), job, lambda *_: None, lambda: None)
+    asked = []
+
+    class Shy(Broken):
+        def run(self, _, x):
+            asked.append(float(x["input"].mean()))
+            return [np.full((1, 2, 512, 512), 20, np.float32)] if len(asked) > 1 else super().run(_, x)
+
+    assert e.value.code == "NO_COLORS" and not (tmp_path / "out").exists() and not (tmp_path / "colors").exists()
+    colorize.run(Shy(), {**job, "colors": None}, lambda *_: None, lambda: None)
+    assert len(asked) == 2 and asked[1] < asked[0] - 0.05  # it looked again at a darker photo, and no more than needed
+
+
+def test_painted_colors_are_previewed_and_suggested(api, tmp_path):
+    from ai_engine.image import colorize
+    gray_photo(tmp_path / "g.png")
+    _, media = add_photo(api, tmp_path / "g.png")
+    stroke = {"points": [100, 150, 300, 150], "width": 40, "color": "#c03020"}
+    seen = picture(api.post(f"/media/{media['id']}/tint/preview", json={"strokes": [stroke]}))
+    assert seen[150, 200, 0] > seen[150, 200, 2] + 40 and np.ptp(seen[30, 200]) < 6
+    dark = {"stroke": {**stroke, "points": [20, 150]}}
+    answer = api.post(f"/media/{media['id']}/tint/suggest", json=dark).json()
+    assert answer["color"] is None and answer["light"] < 30
+    ab = np.zeros((4, 512, 512, 2), np.float32)
+    ab[..., 1] = -40  # blue
+    colorize.keep(api.app.state.queue.colors, tmp_path / "g.png", ab)
+    color = api.post(f"/media/{media['id']}/tint/suggest", json={"stroke": stroke}).json()["color"]
+    assert int(color[5:7], 16) > int(color[1:3], 16) + 40
+    outside = {"stroke": {**stroke, "points": [9000, 9000]}}
+    assert api.post(f"/media/{media['id']}/tint/suggest", json=outside).status_code == 400
+
+
 @pytest.mark.skipif("RESTOREAI_TEST_DOWNLOADS" not in __import__("os").environ, reason="downloads 340 MB")
 def test_real_face_model(api, tmp_path):
     """The photo is the public domain NASA portrait that comes with scikit-image."""

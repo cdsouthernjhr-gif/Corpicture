@@ -10,6 +10,7 @@ CODES = {
     "FILE_DAMAGED": ("Part of the file is missing or damaged.", "Copy the file again from its source. For a video, leave out the damaged scene.", False),
     "FILE_MISSING": ("The file was moved, renamed or deleted.", "Put it back in its old place, or add it to the project again.", True),
     "FILE_CHANGED": ("The original file changed after the job was created.", "Start a new job.", False),
+    "NO_COLORS": ("The photo is very unclear, or the model does not work well on this processor.", "Repair or clean the photo first, or choose the colors by hand.", False),
     "NOTHING_TO_DO": ("Nothing is selected.", "Select or mark something first.", False),
     "FFMPEG_FAILED": ("FFmpeg could not read or write the media.", "Try another output format. The log file has the details.", True),
     "OUTPUT_INVALID": ("The result did not pass the check, so it was not kept.", "Try again. If it fails again, look at the log file.", True),

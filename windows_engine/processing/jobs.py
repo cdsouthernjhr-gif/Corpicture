@@ -15,7 +15,7 @@ from ai_engine.core.imaging import load_image
 from ai_engine.inference.probe import CPU, DML
 from ai_engine.core.paths import ROOT
 from ai_engine.audio import restore
-from ai_engine.image import upscale
+from ai_engine.image import colorize, upscale
 from ai_engine.inference.tasks import MODELS, TASKS, models_for
 from ai_engine.video import movie
 
@@ -33,6 +33,7 @@ class JobQueue:
     def __init__(self, db, hardware, models, data, notify):
         self.db, self.hardware, self.models = db, hardware, models
         self.data, self.notify = Path(data), notify
+        self.colors = self.data / "colors"  # what the AI estimated for photos, see colorize.py
         self._wake = threading.Event()
         self._stop = False
         self.on_done = None  # called with the job and its result before the job is marked done
@@ -233,19 +234,23 @@ class JobQueue:
         s = settings_mod.load(self.db)
         task = TASKS[job["type"]]
         params = job["params"]
-        models = {name: self.models.path(name) for name in models_for(job["type"], params)}
+        if not Path(job["source_path"]).is_file():
+            raise JobError("The original file was moved or deleted.", "FILE_MISSING")
+        # Colours the AI estimated before are used again, so new settings need no model.
+        # Not for photos of a phone or a cloud server's user: nothing of those may stay behind.
+        guest = self.colors is None or (self.data / "received").resolve() in Path(job["source_path"]).resolve().parents
+        colored = job["type"] == "photo_colorize" and not guest and colorize.kept(self.colors, job["source_path"]) is not None
+        models = {} if colored else {name: self.models.path(name) for name in models_for(job["type"], params)}
         for name, path in models.items():
             if not path:
                 raise JobError(f"This needs the {self.models.items[name]['name']} model. "
                                "Install it, then try again.", "MODEL_MISSING")
-        if not Path(job["source_path"]).is_file():
-            raise JobError("The original file was moved or deleted.", "FILE_MISSING")
         if task.timed:
             w, h = params["info"].get("width"), params["info"].get("height")  # none for sound
             need = task.ram(w, h, params)
         else:
             h, w = load_image(job["source_path"]).shape[:2]
-            need = task.ram(w, h)
+            need = colorize.ram_bytes_kept(w, h) if colored else task.ram(w, h)
         self.check_memory(need)
         temp = self.store().reserve(job["id"], {"photo_upscale": lambda: upscale.temp_bytes(w, h),
                                                  "video_restore": lambda: movie.temp_bytes(params),
@@ -257,7 +262,7 @@ class JobQueue:
             profile = self.hardware.latest().get("recommended_profile", "lite")
         spec = {"parent_pid": os.getpid(), "id": job["id"], "type": job["type"],
                 "source": job["source_path"], "temp": str(temp), "out_dir": str(out_dir),
-                "params": params, "tile": TILES[profile], "models": {k: str(v) for k, v in models.items()},
+                "params": params, "colors": None if guest else str(self.colors), "tile": TILES[profile], "models": {k: str(v) for k, v in models.items()},
                 "threads": s.threads or psutil.cpu_count(logical=False) or 1, "ram_limit": int(s.ram_limit_gb * GB)}
         provider = self._provider(s, models)
         code, result = self._work(job["id"], {**spec, "provider": provider})

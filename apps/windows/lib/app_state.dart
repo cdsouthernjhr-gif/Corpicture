@@ -452,6 +452,22 @@ class AppState extends ChangeNotifier {
   Future<Json> editPreview(int id, Json params) async =>
       await api!.send('POST', '/media/$id/edit/preview', params) as Json;
 
+  Future<Uint8List> colorPreview(int id, Json look) async =>
+      base64Decode((await api!.send('POST', '/media/$id/color/preview', look) as Json)['jpeg'] as String);
+
+  /// The colorings the AI made of a photo, as small pictures.
+  Future<List<(int, Uint8List)>> colorVersions(int id) async => [
+    for (final v in _list(await api!.send('GET', '/media/$id/color/versions')))
+      (v['version'] as int, base64Decode(v['jpeg'] as String)),
+  ];
+
+  Future<Uint8List> tintPreview(int id, Json params) async =>
+      base64Decode((await api!.send('POST', '/media/$id/tint/preview', params) as Json)['jpeg'] as String);
+
+  /// How light the painted place is, and the color the AI or the photo itself has there.
+  Future<Json> suggestColor(int id, Stroke stroke) async =>
+      await api!.send('POST', '/media/$id/tint/suggest', {'stroke': stroke.toJson()}) as Json;
+
   Future<Json> storage() async => await api!.send('GET', '/storage') as Json;
 
   Future<void> importProject(String path, {bool asCopy = false}) async {

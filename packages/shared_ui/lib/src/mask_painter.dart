@@ -12,7 +12,7 @@ class Stroke {
   Stroke(this.width, this.erase, Offset start, {this.color}) : points = [start];
   final double width;
   final bool erase;
-  final String? color; // #rrggbb, only when recoloring
+  String? color; // #rrggbb, only when recoloring
   final List<Offset> points;
 
   Json toJson() => {
@@ -41,6 +41,8 @@ class MaskPainter extends StatefulWidget {
     required this.erase,
     required this.enabled,
     required this.onChanged,
+    this.preview,
+    this.previewed = 0,
   });
   final String path;
   final Size size; // of the photo, in pixels
@@ -50,6 +52,10 @@ class MaskPainter extends StatefulWidget {
   final double brush;
   final bool erase, enabled;
   final VoidCallback onChanged;
+
+  /// The photo as it will look after the first [previewed] strokes. Only newer strokes are drawn over it.
+  final Uint8List? preview;
+  final int previewed;
 
   @override
   State<MaskPainter> createState() => _MaskPainterState();
@@ -194,10 +200,13 @@ class _MaskPainterState extends State<MaskPainter> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Positioned.fromRect(rect: origin & (widget.size * scale), child: PhotoView(widget.path)),
+                Positioned.fromRect(
+                  rect: origin & (widget.size * scale),
+                  child: PhotoView(widget.path, bytes: widget.preview),
+                ),
                 CustomPaint(
                   painter: _MarksPainter(
-                    strokes: widget.strokes,
+                    strokes: widget.preview == null ? widget.strokes : widget.strokes.skip(widget.previewed).toList(),
                     suggestion: suggestion,
                     size: widget.size,
                     origin: origin,

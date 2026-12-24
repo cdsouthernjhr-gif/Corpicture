@@ -54,6 +54,9 @@ class FakeSound implements Sound {
   Future<void> dispose() async => closed = true;
 }
 
+/// One gray pixel.
+const _pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==';
+
 class FakeApi implements Api {
   final stream = StreamController<Json>();
   final calls = <String>[];
@@ -171,10 +174,14 @@ class FakeApi implements Api {
           {'id': 9, 'kind': 'video', 'path': 'film.mp4', 'width': 640, 'height': 480, 'size_bytes': 5000},
         ],
       },
-      '/media/1/edit/preview' => <String, dynamic>{
-        // One gray pixel.
-        'jpeg': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
-      },
+      '/media/1/color/versions' => <Json>[
+        {'version': 1, 'jpeg': _pixel},
+        {'version': 3, 'jpeg': _pixel},
+      ],
+      '/media/1/tint/suggest' => <String, dynamic>{'light': 15.0, 'color': '#5a4030'},
+      '/media/1/edit/preview' ||
+      '/media/1/color/preview' ||
+      '/media/1/tint/preview' => <String, dynamic>{'jpeg': _pixel},
       '/projects/1/media' => <String, dynamic>{'id': 12, 'kind': 'audio'},
       '/media/12/sound' => <String, dynamic>{
         'path': 'tape.ogg',
@@ -407,17 +414,64 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('By hand'));
     await tester.pump();
+    await tester.tap(find.text('Clothes'));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('#3058b0')));
     await tester.pump();
     await tester.dragFrom(tester.getCenter(find.byType(MaskPainter)), const Offset(50, 0));
+    await tester.pump(const Duration(milliseconds: 200));
+    final button = find.text('Save this version');
+    await tester.scrollUntilVisible(button, 80, scrollable: find.byType(Scrollable).last);
     await tester.pump();
-    final button = find.text('Apply colors');
-    await tester.ensureVisible(button);
     await tester.tap(button);
     await tester.pump();
     final body = api.lastBody! as Json;
     expect(body['type'], 'photo_tint');
     expect((((body['params'] as Json)['strokes'] as List).single as Json)['color'], '#3058b0');
+  });
+
+  testWidgets('the photo follows the sliders and the painted colors', (tester) async {
+    final (api, state) = await open(tester);
+    await state.openProject(1);
+    state.jobs = [
+      {
+        ...job(5, 'done'),
+        'type': 'photo_colorize',
+        'output_path': 'colored.png',
+        'params': {'strength': 1.1, 'saturation': 0.4, 'warmth': 0.1},
+      },
+    ];
+    state.go(Place.colorize);
+    await tester.pump();
+    expect(find.text('Intensity: 110%'), findsOneWidget); // as the result was made
+    await tester.tap(find.text('Soft'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(api.calls, contains('POST /media/1/color/preview'));
+    expect((api.lastBody! as Json)['strength'], 0.55);
+    await tester.tap(find.byKey(const ValueKey('version-3')));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect((api.lastBody! as Json)['version'], 3);
+    await tester.scrollUntilVisible(
+      find.text('This is a preview. Save it to keep it.'),
+      80,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(tester.widget<CompareView>(find.byType(CompareView)).preview, isNotNull);
+
+    await tester.scrollUntilVisible(find.text('By hand'), -80, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('By hand'));
+    await tester.pump();
+    await tester.dragFrom(tester.getCenter(find.byType(MaskPainter)), const Offset(50, 0));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(tester.widget<MaskPainter>(find.byType(MaskPainter)).previewed, 1);
+    expect(find.text('Black hair'), findsOneWidget); // a dark place
+    expect(find.text('Blond hair'), findsNothing);
+    await tester.tap(find.text("AI's estimate"));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(state.marksFor(1).colorStrokes.single.color, '#5a4030');
   });
 
   testWidgets('the before and after line follows the mouse', (tester) async {

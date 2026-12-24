@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_state.dart';
+import '../color_tools.dart';
 import '../face_picker.dart';
 import '../widgets.dart';
 
@@ -33,27 +36,6 @@ enum PhotoTool {
   final String title, intro;
 }
 
-/// Common colors of skin, hair, clothes and nature. Mid-tones, because the photo keeps its own light.
-const _swatches = [
-  ('Light skin', '#dcac8c'),
-  ('Tan skin', '#b98058'),
-  ('Dark skin', '#80533a'),
-  ('Lips', '#b8605c'),
-  ('Brown', '#7a5230'),
-  ('Blond', '#c8a466'),
-  ('Red', '#c03028'),
-  ('Orange', '#d97a28'),
-  ('Yellow', '#dcc04a'),
-  ('Green', '#4c8a44'),
-  ('Teal', '#2f8a88'),
-  ('Sky blue', '#7fb2dc'),
-  ('Blue', '#3058b0'),
-  ('Navy', '#2a3a68'),
-  ('Purple', '#7a4c9c'),
-  ('Pink', '#dc8aa8'),
-  ('Gray', '#808080'),
-];
-
 /// One page for all photo tools: the photo on the left, the tool's options on the right.
 class PhotoPage extends StatefulWidget {
   const PhotoPage(this.state, this.tool, {super.key});
@@ -80,11 +62,135 @@ class _PhotoPageState extends State<PhotoPage> {
   double faceStrength = 0.8;
 
   // Changing colors by hand
-  String color = _swatches.first.$2;
+  String color = swatches.values.first.first.$2;
   double tintStrength = 1;
+  final picked = <String>[]; // taken from other photos
+
+  // The colors while a slider moves or an area is painted, before anything is saved
+  Timer? _wait;
+  int _request = 0;
+  Uint8List? preview;
+  int previewed = 0; // strokes in [preview]
+  int? shownJob; // the result the sliders belong to
+  bool changed = false, needsRun = false;
+  Json? hint; // about the last painted area
+  Stroke? hinted;
+  int? _photo; // the photo all of this is about
+  String group = swatches.keys.first;
+
+  List<(int, Uint8List)> versions = const []; // what the AI made of this photo
+  int? version; // the chosen one; null is the first
+
+  Json get _look => {'strength': strength, 'saturation': saturation, 'warmth': warmth, 'version': version};
+
+  Future<void> _loadVersions(int id) async {
+    try {
+      final found = await s.colorVersions(id);
+      if (mounted && s.mediaId == id) setState(() => versions = found);
+    } catch (e) {
+      debugPrint('versions: $e'); // the result itself can still be used
+    }
+  }
+
+  /// Another photo was opened: nothing of the last one may stay.
+  void _newPhoto() {
+    _forget();
+    shownJob = null;
+    versions = const [];
+    version = null;
+    _photo = s.mediaId;
+    if (tinting && s.marksFor(s.mediaId!).colorStrokes.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && s.mediaId != null) _painted();
+      });
+    }
+  }
+
+  void _forget() {
+    _wait?.cancel();
+    _request++;
+    preview = null;
+    previewed = 0;
+    changed = needsRun = false;
+    hint = hinted = null;
+  }
+
+  /// Asks for a new picture shortly after the last change; answers that come too late are not shown.
+  void _show(Future<Uint8List> Function() ask, {int strokes = 0}) {
+    _wait?.cancel();
+    final request = ++_request;
+    _wait = Timer(const Duration(milliseconds: 60), () async {
+      try {
+        final picture = await ask();
+        if (mounted && request == _request) {
+          setState(() {
+            preview = picture;
+            previewed = strokes;
+            needsRun = false;
+          });
+        }
+      } catch (e) {
+        debugPrint('preview: $e');
+        if (mounted && request == _request) {
+          setState(() {
+            preview = null;
+            needsRun = true;
+          });
+        }
+      }
+    });
+  }
+
+  void _setLook(double newStrength, double newSaturation, double newWarmth) {
+    setState(() {
+      strength = newStrength;
+      saturation = newSaturation;
+      warmth = newWarmth;
+      changed = true;
+    });
+    final id = s.mediaId!;
+    if (shownJob != null) _show(() => s.colorPreview(id, _look));
+  }
+
+  void _painted() {
+    final strokes = s.marksFor(s.mediaId!).colorStrokes, id = s.mediaId!;
+    s.marksChanged();
+    if (strokes.every((x) => x.erase)) {
+      setState(_forget);
+      return;
+    }
+    final params = {
+      'strength': tintStrength,
+      'strokes': [for (final x in strokes) x.toJson()],
+    };
+    _show(() => s.tintPreview(id, params), strokes: strokes.length);
+    final last = strokes.last;
+    if (last.erase || identical(last, hinted)) return;
+    hinted = last;
+    unawaited(() async {
+      try {
+        final answer = await s.suggestColor(id, last);
+        if (mounted && identical(last, hinted)) setState(() => hint = answer);
+      } catch (e) {
+        debugPrint('color: $e'); // only a hint
+      }
+    }());
+  }
+
+  /// Gives the last painted area another color.
+  void _recolorLast(String hex) {
+    final last = s.marksFor(s.mediaId!).colorStrokes.lastWhere((x) => !x.erase);
+    setState(() {
+      last.color = hex;
+      color = hex;
+      erase = false;
+    });
+    _painted();
+  }
 
   @override
   void dispose() {
+    _wait?.cancel();
     _w.dispose();
     _h.dispose();
     super.dispose();
@@ -150,6 +256,7 @@ class _PhotoPageState extends State<PhotoPage> {
         ),
       );
     }
+    if (_photo != s.mediaId) _newPhoto();
     final width = media['width'] as int, height = media['height'] as int;
     if (brush == 0) brush = ((width > height ? width : height) / 60).clamp(4, 400).toDouble();
     final path = media['path'] as String;
@@ -159,6 +266,18 @@ class _PhotoPageState extends State<PhotoPage> {
     final waiting = ['queued', 'running'].contains(latest?['status']);
     final marks = s.marksFor(media['id'] as int);
     final showResult = done != null && !marking;
+    if (widget.tool == PhotoTool.colorize && !tinting && done != null && done['id'] != shownJob) {
+      // The sliders start where the result was made.
+      final p = done['params'] as Json;
+      double value(String key, double other) => ((p[key] ?? other) as num).toDouble();
+      _forget();
+      shownJob = done['id'] as int;
+      strength = value('strength', 0.8);
+      saturation = value('saturation', 0);
+      warmth = value('warmth', 0);
+      version = p['version'] as int?;
+      unawaited(_loadVersions(s.mediaId!));
+    }
     final model = switch (widget.tool) {
       PhotoTool.restore when repairing => s.modelById('lama-opencv'),
       PhotoTool.faces => s.modelById('gfpgan-1.4'),
@@ -178,7 +297,7 @@ class _PhotoPageState extends State<PhotoPage> {
             child: Card(
               clipBehavior: Clip.antiAlias,
               child: showResult
-                  ? CompareView(before: path, after: done['output_path'] as String)
+                  ? CompareView(before: path, after: done['output_path'] as String, preview: tinting ? null : preview)
                   : repairing
                   ? MaskPainter(
                       path: path,
@@ -199,7 +318,9 @@ class _PhotoPageState extends State<PhotoPage> {
                       brush: brush,
                       erase: erase,
                       enabled: !waiting,
-                      onChanged: s.marksChanged,
+                      onChanged: _painted,
+                      preview: preview,
+                      previewed: previewed,
                     )
                   : widget.tool == PhotoTool.faces
                   ? FacePicker(
@@ -243,8 +364,11 @@ class _PhotoPageState extends State<PhotoPage> {
                     selected: {s.recolor},
                     onSelectionChanged: (v) {
                       marking = false;
+                      _forget();
+                      shownJob = null;
                       s.recolor = v.first;
                       s.marksChanged();
+                      if (tinting && marks.colorStrokes.isNotEmpty) _painted();
                     },
                   ),
                   const SizedBox(height: 16),
@@ -259,7 +383,7 @@ class _PhotoPageState extends State<PhotoPage> {
                     PhotoTool.restore => _clean(waiting, muted),
                     PhotoTool.faces => _faces(waiting, showResult, muted),
                     PhotoTool.colorize when tinting => _tint(width, marks, waiting, showResult, muted),
-                    PhotoTool.colorize => _colorize(waiting, muted),
+                    PhotoTool.colorize => _colorize(waiting, showResult, muted),
                     PhotoTool.upscale => _upscale(width, height, waiting, muted),
                   },
                 const SizedBox(height: 20),
@@ -274,16 +398,18 @@ class _PhotoPageState extends State<PhotoPage> {
                 if (showResult) ...[
                   if (done['type'] == 'photo_colorize') ...[
                     OutlinedButton(
-                      onPressed: () {
-                        s.recolor = true;
-                        attempt(context, () => s.addMedia(done['output_path'] as String));
-                      },
+                      onPressed: changed
+                          ? null
+                          : () {
+                              s.recolor = true;
+                              attempt(context, () => s.addMedia(done['output_path'] as String));
+                            },
                       child: const Text('Correct colors by hand'),
                     ),
                     const SizedBox(height: 8),
                   ],
                   OutlinedButton(
-                    onPressed: () => attempt(context, () => s.addMedia(done['output_path'] as String)),
+                    onPressed: changed ? null : () => attempt(context, () => s.addMedia(done['output_path'] as String)),
                     child: const Text('Continue with this result'),
                   ),
                   const SizedBox(height: 12),
@@ -428,13 +554,43 @@ class _PhotoPageState extends State<PhotoPage> {
     }
     final strokes = marks.colorStrokes;
     return [
-      Text('Choose a color and paint over an area. Light and shadow stay the same.', style: muted),
+      Text('Paint over an area. The photo shows the color at once; light and shadow stay the same.', style: muted),
       const SizedBox(height: 14),
+      if (hint != null && strokes.any((x) => !x.erase)) ...[
+        const Text('Try on the last painted area'),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (name, hex) in [
+              if (hint!['color'] case final String ai) ("AI's estimate", ai),
+              ...fitting((hint!['light'] as num).toDouble()),
+            ])
+              ActionChip(avatar: ColorDot(hex), label: Text(name), onPressed: () => _recolorLast(hex)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Chosen to match how light that place is. Nobody can read the true color from a gray photo.',
+          style: muted,
+        ),
+        const SizedBox(height: 14),
+      ],
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final name in [...swatches.keys, if (picked.isNotEmpty) _fromPhotos])
+            ChoiceChip(label: Text(name), selected: group == name, onSelected: (_) => setState(() => group = name)),
+        ],
+      ),
+      const SizedBox(height: 10),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final (name, hex) in _swatches)
+          for (final (name, hex) in swatches[group] ?? [for (final h in picked) (h, h)])
             Tooltip(
               message: name,
               child: InkWell(
@@ -444,21 +600,27 @@ class _PhotoPageState extends State<PhotoPage> {
                   color = hex;
                   erase = false;
                 }),
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: hexColor(hex),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: hex == color && !erase ? Colors.white : Colors.white24,
-                      width: hex == color && !erase ? 3 : 1,
-                    ),
-                  ),
-                ),
+                child: ColorDot(hex, size: 32, selected: hex == color && !erase),
               ),
             ),
         ],
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => attempt(context, () async {
+          final hex = await pickFromPhoto(context, _photos);
+          if (hex != null && mounted) {
+            setState(() {
+              if (!picked.contains(hex)) picked.add(hex);
+              group = _fromPhotos;
+              color = hex;
+              erase = false;
+            });
+          }
+          return null;
+        }),
+        icon: const Icon(Icons.colorize_outlined),
+        label: const Text('Take a color from another photo'),
       ),
       const SizedBox(height: 14),
       SegmentedButton<bool>(
@@ -478,7 +640,15 @@ class _PhotoPageState extends State<PhotoPage> {
         onChanged: (v) => setState(() => brush = v),
       ),
       Text('Color strength: ${(tintStrength * 100).round()}%'),
-      Slider(value: tintStrength, min: 0.1, divisions: 9, onChanged: (v) => setState(() => tintStrength = v)),
+      Slider(
+        value: tintStrength,
+        min: 0.1,
+        divisions: 9,
+        onChanged: (v) {
+          setState(() => tintStrength = v);
+          if (preview != null) _painted();
+        },
+      ),
       Row(
         children: [
           TextButton(
@@ -486,7 +656,7 @@ class _PhotoPageState extends State<PhotoPage> {
                 ? null
                 : () {
                     strokes.removeLast();
-                    s.marksChanged();
+                    _painted();
                   },
             child: const Text('Undo'),
           ),
@@ -495,7 +665,7 @@ class _PhotoPageState extends State<PhotoPage> {
                 ? null
                 : () {
                     strokes.clear();
-                    s.marksChanged();
+                    _painted();
                   },
             child: const Text('Clear all'),
           ),
@@ -509,7 +679,7 @@ class _PhotoPageState extends State<PhotoPage> {
                 'strength': tintStrength,
                 'strokes': [for (final x in strokes) x.toJson()],
               }),
-        child: const Text('Apply colors'),
+        child: const Text('Save this version'),
       ),
     ];
   }
@@ -525,11 +695,44 @@ class _PhotoPageState extends State<PhotoPage> {
     Text('Skin and hair can become smoother than in reality. Compare faces before you keep the result.', style: muted),
   ];
 
+  static const _fromPhotos = 'Your photos';
   static const _looks = {'Natural': (0.8, 0.0, 0.0), 'Soft': (0.55, -0.1, 0.1), 'Vivid': (1.1, 0.4, 0.1)};
 
-  List<Widget> _colorize(bool waiting, TextStyle muted) {
+  List<Widget> _colorize(bool waiting, bool showResult, TextStyle muted) {
     final look = _looks.entries.where((e) => e.value == (strength, saturation, warmth)).firstOrNull?.key ?? 'Custom';
     return [
+      if (showResult && versions.length > 1) ...[
+        const Text('The AI made these colors. Click the best one.'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (i, picture) in versions)
+              InkWell(
+                key: ValueKey('version-$i'),
+                onTap: () {
+                  version = i;
+                  _setLook(strength, saturation, warmth);
+                },
+                child: Container(
+                  width: 148,
+                  height: 104,
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: i == (version ?? versions.first.$1)
+                          ? Theme.of(context).colorScheme.primary
+                          : Colors.white24,
+                      width: i == (version ?? versions.first.$1) ? 3 : 1,
+                    ),
+                  ),
+                  child: Image.memory(picture, fit: BoxFit.cover, gaplessPlayback: true),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
       Wrap(
         spacing: 6,
         runSpacing: 6,
@@ -538,11 +741,7 @@ class _PhotoPageState extends State<PhotoPage> {
             ChoiceChip(
               label: Text(e.key),
               selected: look == e.key,
-              onSelected: (_) => setState(() {
-                strength = e.value.$1;
-                saturation = e.value.$2;
-                warmth = e.value.$3;
-              }),
+              onSelected: (_) => _setLook(e.value.$1, e.value.$2, e.value.$3),
             ),
           ChoiceChip(label: const Text('Custom'), selected: look == 'Custom', onSelected: null),
         ],
@@ -553,26 +752,36 @@ class _PhotoPageState extends State<PhotoPage> {
         value: strength,
         max: 1.5,
         divisions: 30,
-        onChanged: (v) => setState(() => strength = (v * 100).round() / 100),
+        onChanged: (v) => _setLook((v * 100).round() / 100, saturation, warmth),
       ),
       Text('Saturation: ${(saturation * 100).round()}%'),
       Slider(
         value: saturation,
         min: -1,
         divisions: 20,
-        onChanged: (v) => setState(() => saturation = (v * 100).round() / 100),
+        onChanged: (v) => _setLook(strength, (v * 100).round() / 100, warmth),
       ),
       Text(
         warmth == 0 ? 'Tone: neutral' : 'Tone: ${(warmth.abs() * 100).round()}% ${warmth > 0 ? 'warmer' : 'cooler'}',
       ),
-      Slider(value: warmth, min: -1, divisions: 20, onChanged: (v) => setState(() => warmth = (v * 100).round() / 100)),
+      Slider(
+        value: warmth,
+        min: -1,
+        divisions: 20,
+        onChanged: (v) => _setLook(strength, saturation, (v * 100).round() / 100),
+      ),
       const SizedBox(height: 10),
       FilledButton(
-        onPressed: waiting
-            ? null
-            : () => _start('photo_colorize', {'strength': strength, 'saturation': saturation, 'warmth': warmth}),
-        child: const Text('Add color'),
+        onPressed: waiting || (showResult && !changed) ? null : () => _start('photo_colorize', _look),
+        child: Text(showResult && !needsRun ? 'Save this version' : 'Add color'),
       ),
+      const SizedBox(height: 8),
+      Text(switch ((showResult, changed, needsRun)) {
+        (false, _, _) => 'After the first time, the photo follows the sliders.',
+        (_, true, true) => 'Add color once more. After that, the photo follows the sliders.',
+        (_, true, false) => 'This is a preview. Save it to keep it.',
+        _ => 'Saved. Move a slider and the photo follows.',
+      }),
       const SizedBox(height: 14),
       Text(
         'Colors are estimated by AI. They are not the verified original colors, and clothes are often wrong.',

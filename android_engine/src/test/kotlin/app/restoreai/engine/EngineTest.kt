@@ -144,7 +144,11 @@ class EngineTest {
         val warm = Model { mapOf("output" to Tensor(FloatArray(2 * 512 * 512) { 20f }, 1, 2, 512, 512)) }
         picture(600, 300) { x, _, _ -> x * 255 / 600 }.use { p ->
             fun color(m: Model) = Rgb(File(folder, "color"), 600, 300, writable = true).also { Colorize.run(m, p, it, 1f, 0f, 0f, Quiet()) }
-            color(none).use { for (x in 0 until 600) for (c in 0 until 3) assertTrue(abs(it.at(x, 9, c) - p.at(x, 9, c)) <= 1) }
+            assertEquals("NO_COLORS", assertFailsWith<JobError> { color(none) }.code, "a gray result is not a result")
+            var asked = 0
+            val shy = Model { x -> if (asked++ == 0) none.run(x) else warm.run(x) }
+            color(shy).use { assertTrue(it.at(300, 9, 0) > p.at(300, 9, 0) + 15) }
+            assertEquals(2, asked, "it looks again at a darker photo")
             color(warm).use { assertTrue(it.at(300, 9, 0) > p.at(300, 9, 0) + 15 && it.at(300, 9, 2) < p.at(300, 9, 2) - 15) }
         }
     }

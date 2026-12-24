@@ -30,7 +30,16 @@ Hanya untuk aplikasi pada PC yang sama. Pelayan mendengar pada 127.0.0.1 dengan 
 
 Ralat: `{"detail", "code", "cause", "fix", "retry"}`. Kod penuh ada dalam `ai_engine/core/errors.py`.
 
-Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
+Jenis kerja foto untuk `POST /jobs`: `photo_upscale` (`scale`, atau `width`/`height`/`keep_aspect`), `photo_repair`, `photo_colorize` (`strength`, `saturation`, `warmth`, `version`), `photo_tint`, `photo_face`, `photo_edit`. Skema tepat dijana daripada model pydantic dalam `windows_engine/api`.
+
+Pratonton warna, tanpa kerja baharu dan tanpa model. Jawapan mengandungi JPEG dalam base64.
+
+| Alamat | Kegunaan |
+|---|---|
+| `GET /media/{id}/color/versions` | Versi warna AI sebagai gambar kecil. Kosong sebelum AI color pertama |
+| `POST /media/{id}/color/preview` | Foto dengan tetapan `photo_colorize`. 409 sebelum AI color pertama |
+| `POST /media/{id}/tint/preview` | Foto dengan kawasan yang dicat |
+| `POST /media/{id}/tint/suggest` | Kecerahan satu kawasan dan warna anggaran AI di situ |
 
 Tetapan `sound`: `noise` (`off`, `speech`, `gentle`), `strength`, `hiss`, `clarity` (0–1), `hum` (0, 50, 60), `clicks`, `normalize`, `volume` (dB), `format` (`wav`, `flac`, `mp3`, `m4a`), `quality`. Untuk video, hantar `sound` bersama `export.audio = "restore"`.
 

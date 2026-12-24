@@ -7,12 +7,20 @@ Buka **Photo Restoration**, pilih foto, kemudian pilih tab:
 | Tab | Fungsi |
 |---|---|
 | Restore | Bersihkan foto; tanda calar dengan berus, atau hidupkan **Find scratches and cracks**, semak tanda merah, kemudian baiki |
-| Color | Natural, Soft, Vivid, atau laras sendiri. Warna ialah anggaran AI |
+| Color | Pilih warna terbaik daripada beberapa anggaran AI, kemudian laras. Atau warnakan dengan tangan. [Cara](#mewarna-foto) |
 | Faces | Pilih wajah yang hendak diperjelas. Wajah sangat kabur boleh menjadi orang lain |
 | Upscale | 2x–4x, HD, Full HD, 4K atau saiz sendiri, dengan atau tanpa kadar asal |
 | Edit | Pusing, potong, cahaya, warna, ketajaman dan bunyi, dengan undo dan redo |
 
 Untuk menggabungkan beberapa langkah, tekan **Continue with this result** selepas setiap satu. Foto berwarna: lakukan Color sebelum Upscale.
+
+### Mewarna foto
+
+1. **AI color:** tekan *Add color*. AI memberi beberapa versi; klik yang terbaik. Foto terus berubah apabila anda melaras Intensity, Saturation dan Warmth. Tekan *Save this version* apabila berpuas hati.
+2. **By hand:** cat di atas satu kawasan, misalnya baju. Di bawah *Try on the last painted area*, klik warna untuk mencubanya pada kawasan itu. Warna ini dipilih supaya sepadan dengan kecerahan tempat itu. *AI's estimate* muncul selepas AI color pernah dijalankan pada foto itu.
+3. **Take a color from another photo:** jika anda ada foto berwarna orang, baju atau rumah yang sama, ambil warnanya dari situ. Inilah cara paling hampir dengan warna sebenar.
+
+Tiada sesiapa, termasuk AI, boleh membaca warna asal daripada foto hitam putih. Ingatan keluarga dan foto berwarna yang lain ialah rujukan terbaik.
 
 Pada perbandingan sebelum/selepas: seret garis, tatal untuk zum, atau tekan ikon untuk paparan bersebelahan dan skrin penuh.
 

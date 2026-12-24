@@ -8,7 +8,9 @@
 | Emulator Android 14 x86_64, 4 GB | Aplikasi, AI pada telefon, PC jauh, Cloud |
 | Linux, Intel Xeon 2.3 GHz, 4 teras, 16 GB | Enjin, media sebenar, GFPGAN, pelayan Cloud |
 
-**Belum pernah diuji:** PC anda, HDD, Windows 10/11 edisi biasa, Intel GPU, telefon sebenar, suhu dan bateri sebenar, Wi-Fi rumah, dan pelayan di internet. Mesin CI menggunakan SSD dan pemproses pelayan, jadi PC anda mungkin lebih perlahan.
+**Pada PC sebenar pengguna (Windows, Dell):** aplikasi dipasang, dibuka dan boleh mewarna foto; AI color memberi hasil kelabu pada satu foto. Punca ditemui dan dibaiki dalam 0.9.2 menggunakan salinan foto itu; pembaikan belum disahkan pada PC tersebut.
+
+**Belum pernah diuji:** kerja lain pada PC itu, HDD, Windows 10/11 edisi biasa, Intel GPU, telefon sebenar, suhu dan bateri sebenar, Wi-Fi rumah, dan pelayan di internet. Mesin CI menggunakan SSD dan pemproses pelayan, jadi PC anda mungkin lebih perlahan.
 
 ## Media sebenar pada Windows
 
@@ -21,7 +23,7 @@ Diukur oleh `tests/acceptance.py`, 26 daripada 26 lulus. Sampel ialah fail awam 
 | Baiki calar dengan berus, dibandingkan dengan foto asal | Ralat turun dari 8.9 ke 21.6 dB PSNR | 34 s | 765 MB |
 | Foto 500×348 mampat, dibesarkan 2x | Ketajaman tepi 11.4 → 33.4 (asal 34.3) | 7 s | 123 MB |
 | Foto pudar, imbangan warna | Condong warna 39.9 → 16.0 | 0.1 s | 67 MB |
-| Foto hitam putih diwarnakan (2 foto) | Kecerahan asal kekal | 3 s | 1.1 GB |
+| Foto hitam putih diwarnakan (2 foto) | Kecerahan asal kekal | 3 s, sejak 0.9.2 kira-kira 4 kali lebih lama | 1.1 GB |
 | Filem 320×240 berhingar ke 640×480, 8 s | Kelipan kawasan diam 0.25 → 0.10; semua bingkai kekal | 2 s | 43 MB |
 | Filem dengan bunyi, bunyi dibersihkan, H.265 | Bunyi beralih 0.0 ms | 4 s | 207 MB |
 | Beberapa babak, kadar bingkai digandakan | Kedua-dua potongan sebenar ditemui; satu atau dua tambahan | 16 s | 51 MB |

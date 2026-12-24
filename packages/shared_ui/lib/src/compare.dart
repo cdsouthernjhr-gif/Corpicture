@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,8 +7,9 @@ import 'package:material_ui/material_ui.dart';
 /// Before and after of the same picture: one picture split by a line, or both side by side.
 /// Scroll or pinch to zoom, drag with the right button or two fingers to move.
 class CompareView extends StatefulWidget {
-  const CompareView({super.key, required this.before, required this.after, this.fullscreen = false});
+  const CompareView({super.key, required this.before, required this.after, this.preview, this.fullscreen = false});
   final String before, after;
+  final Uint8List? preview; // shown instead of the file [after]
   final bool fullscreen;
 
   @override
@@ -30,11 +32,11 @@ class _CompareViewState extends State<CompareView> {
   void _keepInside(Size size) =>
       shift = Offset(shift.dx.clamp(size.width * (1 - zoom), 0.0), shift.dy.clamp(size.height * (1 - zoom), 0.0));
 
-  Widget _picture(String path) => Transform(
+  Widget _picture(String path, [Uint8List? bytes]) => Transform(
     transform: Matrix4.identity()
       ..translateByDouble(shift.dx, shift.dy, 0, 1)
       ..scaleByDouble(zoom, zoom, 1, 1),
-    child: PhotoView(path, longest: zoom > 1.5 ? 5000 : 1800),
+    child: PhotoView(path, longest: zoom > 1.5 ? 5000 : 1800, bytes: bytes),
   );
 
   Widget _area(Widget Function(Size) child, {required bool line}) => LayoutBuilder(
@@ -81,7 +83,10 @@ class _CompareViewState extends State<CompareView> {
       if (sideBySide)
         Row(
           children: [
-            for (final (label, path) in [('Before', widget.before), ('After', widget.after)])
+            for (final (label, path, bytes) in [
+              ('Before', widget.before, null),
+              ('After', widget.after, widget.preview),
+            ])
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 1),
@@ -89,7 +94,7 @@ class _CompareViewState extends State<CompareView> {
                     (_) => Stack(
                       fit: StackFit.expand,
                       children: [
-                        _picture(path),
+                        _picture(path, bytes),
                         Positioned(left: 10, top: 10, child: _Tag(label)),
                       ],
                     ),
@@ -104,7 +109,7 @@ class _CompareViewState extends State<CompareView> {
           (size) => Stack(
             fit: StackFit.expand,
             children: [
-              _picture(widget.after),
+              _picture(widget.after, widget.preview),
               ClipRect(clipper: _Left(split), child: _picture(widget.before)),
               Positioned(
                 key: const ValueKey('compare-line'),
@@ -156,7 +161,12 @@ class _CompareViewState extends State<CompareView> {
                           builder: (_) => Scaffold(
                             backgroundColor: Colors.black,
                             body: SafeArea(
-                              child: CompareView(before: widget.before, after: widget.after, fullscreen: true),
+                              child: CompareView(
+                                before: widget.before,
+                                after: widget.after,
+                                preview: widget.preview,
+                                fullscreen: true,
+                              ),
                             ),
                           ),
                         ),
@@ -192,13 +202,16 @@ class _Tag extends StatelessWidget {
 }
 
 class PhotoView extends StatelessWidget {
-  const PhotoView(this.path, {super.key, this.longest = 1800});
+  const PhotoView(this.path, {super.key, this.longest = 1800, this.bytes});
   final String path;
+  final Uint8List? bytes; // a preview, shown instead of the file
   final int longest; // decoded at most this large, so a 4K result does not fill the memory
 
   @override
   Widget build(BuildContext context) => Image(
-    image: ResizeImage(FileImage(File(path)), width: longest, height: longest, policy: ResizeImagePolicy.fit),
+    image: bytes != null
+        ? MemoryImage(bytes!)
+        : ResizeImage(FileImage(File(path)), width: longest, height: longest, policy: ResizeImagePolicy.fit),
     fit: BoxFit.contain,
     gaplessPlayback: true,
     errorBuilder: (_, _, _) => const Center(child: Text('This file cannot be shown. It may have been moved.')),

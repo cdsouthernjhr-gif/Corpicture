@@ -23,7 +23,7 @@ from ai_engine.audio import media as audio
 from ai_engine.core.clock import now
 from ai_engine.core.errors import JobError, explain
 from ai_engine.core.imaging import load_image
-from ai_engine.image import edit, faces, repair, upscale
+from ai_engine.image import colorize, edit, faces, repair, tint, upscale
 from ai_engine.model_manager.store import ModelError, ModelStore
 from ai_engine.video import media as video
 
@@ -41,7 +41,7 @@ from ..storage.temp import GB
 from .audio_routes import SoundFacts, SoundIn, SoundParams, add_audio_routes, forget
 from .video_routes import VideoIn, add_video_routes
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 log = logging.getLogger("restoreai")
 ACTIVE = "('queued','running')"
 
@@ -86,6 +86,7 @@ class ColorizeParams(BaseModel):
     strength: float = Field(0.8, ge=0, le=1.5)
     saturation: float = Field(0, ge=-1, le=1)
     warmth: float = Field(0, ge=-1, le=1)
+    version: int | None = Field(None, ge=0, lt=len(colorize.WAYS))  # which estimate of the AI; None: the first good one
 
 
 class FaceParams(BaseModel):
@@ -100,6 +101,10 @@ class ColorStroke(Stroke):
 class TintParams(BaseModel):
     strength: float = Field(1, ge=0, le=1)
     strokes: list[ColorStroke] = Field([], max_length=2000)
+
+
+class SuggestIn(BaseModel):
+    stroke: ColorStroke
 
 
 class EditParams(BaseModel):
@@ -208,6 +213,8 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
 
     queue = JobQueue(db, hw, models, data, job_event)
     service = Service(db, queue, cloud) if cloud else None
+    if cloud:
+        queue.colors = None  # a server keeps nothing of its users
 
     def check(given):
         return secrets.compare_digest(given.encode(), token.encode())
@@ -291,7 +298,7 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
         """Size of everything the app keeps. Reads many folders, so only when the user asks."""
         store, out = queue.store(), Path(settings_mod.load(db).output_dir or data / "output")
         sizes = {"results": sum(folder_size(p) for p in out.glob("project-*")), "models": folder_size(data / "models"),
-                 "temporary": store.used(), "received": folder_size(data / "received"), "previews": folder_size(data / "video") + folder_size(data / "audio"),
+                 "temporary": store.used(), "received": folder_size(data / "received"), "previews": folder_size(data / "video") + folder_size(data / "audio") + folder_size(data / "colors"),
                  "backups": folder_size(data / "backups"), "logs": folder_size(data / "logs")}
         return {"folder": str(data), "logs": str(data / "logs"), "mb": {k: round(v / 1e6, 1) for k, v in sizes.items()}}
 
@@ -393,7 +400,10 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
         if db.one(f"SELECT 1 FROM restoration_jobs WHERE project_id=? AND status IN {ACTIVE}", pid):
             raise HTTPException(409, "This project has unfinished jobs. Cancel them first.")
         timed = db.all("SELECT id FROM media_files WHERE project_id=? AND kind IN ('video','audio')", pid)
+        photos = db.all("SELECT path FROM media_files WHERE project_id=? AND kind='photo'", pid)
         db.execute("DELETE FROM projects WHERE id=?", pid)
+        for m in photos if queue.colors else ():
+            colorize.drop(queue.colors, m["path"])
         for m in timed:  # only small pictures and sound copies the app made for its own use
             shutil.rmtree(data / "video" / f"media-{m['id']}", ignore_errors=True)
             forget(data, m["id"])
@@ -427,15 +437,54 @@ def create_app(data, token, scan_on_start=True, bridge_at=None, cloud=None):
         if media["kind"] in ("video", "audio"):
             shutil.rmtree(data / "video" / f"media-{mid}", ignore_errors=True)
             forget(data, mid)
+        elif queue.colors:
+            colorize.drop(queue.colors, media["path"])
         touch(media["project_id"])
 
     @app.post("/media/{mid}/edit/preview", dependencies=auth)
     def edit_preview(mid: int, body: EditParams):
         media = found(db.one("SELECT * FROM media_files WHERE id=? AND kind='photo'", mid), "photo")
-        out = Image.fromarray(edit.preview(media["path"], body.model_dump()))
+        return as_jpeg(edit.preview(media["path"], body.model_dump()))
+
+    def as_jpeg(rgb):
+        out = Image.fromarray(rgb)
         buf = io.BytesIO()
         out.save(buf, "JPEG", quality=90)
         return {"jpeg": base64.b64encode(buf.getvalue()).decode(), "width": out.width, "height": out.height}
+
+    def photo_file(mid):
+        path = found(db.one("SELECT * FROM media_files WHERE id=? AND kind='photo'", mid), "photo")["path"]
+        if not Path(path).is_file():
+            raise JobError("The original file was moved or deleted.", "FILE_MISSING")
+        return path
+
+    @app.post("/media/{mid}/color/preview", dependencies=auth)
+    def color_preview(mid: int, body: ColorizeParams):
+        """The photo with these settings. Only after the AI has coloured it once; then it takes a moment."""
+        out = colorize.preview(queue.colors, photo_file(mid), body.model_dump())
+        if out is None:
+            raise HTTPException(409, "Add color once. After that, changes are shown at once.")
+        return as_jpeg(out)
+
+    @app.get("/media/{mid}/color/versions", dependencies=auth)
+    def color_versions(mid: int):
+        """The colorings of the AI to choose from, as small pictures. Empty until it looked at the photo."""
+        return [{"version": i, **as_jpeg(rgb)} for i, rgb in colorize.versions(queue.colors, photo_file(mid))]
+
+    @app.post("/media/{mid}/tint/preview", dependencies=auth)
+    def tint_preview(mid: int, body: TintParams):
+        rgb, scale = colorize.small_photo(photo_file(mid))
+        p = body.model_dump()
+        return as_jpeg(tint.tint(rgb, p["strokes"], p["strength"], scale=scale))
+
+    @app.post("/media/{mid}/tint/suggest", dependencies=auth)
+    def suggest_color(mid: int, body: SuggestIn):
+        """What the AI, or the photo itself, says about the color of a painted place."""
+        path = photo_file(mid)
+        rgb, scale = colorize.small_photo(path)
+        found = colorize.kept(queue.colors, path)
+        light, color = tint.suggest(rgb, body.stroke.model_dump(), scale, None if found is None else colorize.choose(found, None))
+        return {"light": round(light, 1), "color": color}
 
     @app.post("/projects/{pid}/media", dependencies=auth, status_code=201)
     def add_media(pid: int, body: MediaIn):

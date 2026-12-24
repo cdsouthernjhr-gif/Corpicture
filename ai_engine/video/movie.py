@@ -15,6 +15,7 @@ from . import media as video
 from ..audio import restore as sound
 from ..core.errors import JobError
 from ..core.imaging import free_name, load_image
+from ..image.colorize import is_weak
 
 ENHANCE, COLORIZE = "realesr-general-x4v3", "ddcolor-tiny-fp16"
 PART_AI, PART = 60, 750  # frames per part; a stopped job repeats at most one part
@@ -160,7 +161,7 @@ class Colors:
     """Colour for black-and-white scenes. Old colours move along with the picture, which prevents flicker."""
 
     def __init__(self, session, state=None):
-        self.session, self.ab, self.gray = session, None, None
+        self.session, self.ab, self.gray, self.way = session, None, None, 1.0
         if state is not None:
             self.ab, self.gray = state["ab"], state["gray"]
 
@@ -174,7 +175,11 @@ class Colors:
             match = cv2.remap(self.gray, grid, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         if self.ab is None or index % COLOR_STEP == 0:
             small = cv2.resize(light, (512, 512), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
-            ab = self.session.run(None, {"input": np.repeat(small[None, None], 3, 1)})[0][0].transpose(1, 2, 0)
+            for way in (self.way, *(w for w in (1.0, 1.5, 2.0) if w != self.way)):
+                ab = self.session.run(None, {"input": np.repeat(small[None, None] ** np.float32(way), 3, 1)})[0][0].transpose(1, 2, 0)
+                if not is_weak(ab):
+                    self.way = way  # the model gives up on some pale pictures, see image/colorize.py
+                    break
             ab = cv2.resize(ab.astype(np.float32), (256, 256), interpolation=cv2.INTER_AREA)
             if self.ab is not None:
                 # Where the motion explains the picture, change colours slowly; new objects get new colours.

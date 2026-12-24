@@ -21,18 +21,43 @@ def _soft_mask(mask, light, radius):
     return out
 
 
-def tint(rgb, strokes, strength, progress=lambda done, total: None, check=lambda: None):
-    """Strokes paint in order, so a later colour or eraser replaces an earlier one."""
-    h, w = rgb.shape[:2]
-    colors = sorted({s["color"] for s in strokes if not s["erase"]})
-    index = np.zeros((h, w), np.uint8)
+def _index(shape, strokes, colors, scale=1.0):
+    """For each pixel 0, or the number of its colour. Strokes paint in order, so a later colour or eraser wins."""
+    index = np.zeros(shape, np.uint8)
     for s in strokes:
-        pts = np.round(np.array(s["points"], np.float64).reshape(-1, 2)).astype(np.int32)
-        value, width = 0 if s["erase"] else colors.index(s["color"]) + 1, max(1, round(s["width"]))
+        pts = np.round(np.array(s["points"], np.float64).reshape(-1, 2) * scale).astype(np.int32)
+        value, width = 0 if s["erase"] else colors.index(s["color"]) + 1, max(1, round(s["width"] * scale))
         if len(pts) > 1:
             cv2.polylines(index, [pts.reshape(-1, 1, 2)], False, value, width)
         for x, y in (pts[0], pts[-1]):
             cv2.circle(index, (int(x), int(y)), width // 2, value, -1)
+    return index
+
+
+def suggest(rgb, stroke, scale=1.0, ab=None):
+    """How light the painted place is (0 to 100), and a colour for it: the estimate of the AI (ab) or the colour that is there."""
+    area = _index(rgb.shape[:2], [{**stroke, "erase": False}], [stroke["color"]], scale) > 0
+    if not area.any():
+        raise JobError("This place is outside the photo.", "INVALID_INPUT")
+    ys, xs = np.nonzero(area)
+    lab = cv2.cvtColor(rgb[ys, xs][None].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)[0]
+    light = float(np.median(lab[:, 0]))
+    if ab is None:
+        a, b = np.median(lab[:, 1:], 0)
+    else:
+        h, w = rgb.shape[:2]
+        a, b = np.median(ab[ys * ab.shape[0] // h, xs * ab.shape[1] // w], 0)
+    if np.hypot(a, b) < 5:
+        return light, None
+    color = cv2.cvtColor(np.float32([[[min(max(light, 25), 85), a, b]]]), cv2.COLOR_LAB2RGB)[0, 0]
+    return light, "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in color.clip(0, 1))
+
+
+def tint(rgb, strokes, strength, progress=lambda done, total: None, check=lambda: None, scale=1.0):
+    """scale: size of rgb relative to the original, for previews of a reduced photo."""
+    h, w = rgb.shape[:2]
+    colors = sorted({s["color"] for s in strokes if not s["erase"]})
+    index = _index((h, w), strokes, colors, scale)
     if not index.any():
         raise JobError("No area is painted. Choose a color and paint over the area to change.", "NOTHING_TO_DO")
     out, light = rgb.copy(), cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)

@@ -10,6 +10,7 @@ Setiap ralat dalam aplikasi menyatakan punca dan cara membaikinya. Log: **Settin
 | "The disk or the limit for temporary files is too small" | Pilih folder sementara pada pemacu lain dalam Settings |
 | Suara jadi pecah atau perkataan hilang | Turunkan **Strength**, atau guna *Music* yang lebih lembut |
 | "This sound cannot be played here" | Buka fail hasil dengan pemain lain; hasil itu sendiri sudah disemak |
+| Hasil AI color kelabu, tanpa warna | Pasang 0.9.2 atau lebih baharu, kemudian tekan **Add color** semula. Bagi "almost no colors", laras kontras foto dalam **Edit** dahulu, atau guna **By hand** |
 | Terlalu perlahan | Jangan gunakan AI untuk keseluruhan video; pilih babak penting sahaja |
 | Hasil GPU pelik atau gagal | Settings → *AI runs on* → CPU |
 | Muat turun model terputus | AI Models → **Continue download** |

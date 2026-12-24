@@ -36,9 +36,17 @@ object Colorize {
             small[2 * area + i] = gray
         }
         val n = NET.toLong()
-        val ab = model.run(mapOf("input" to Tensor(small, 1, 3, n, n))).values.first().data
-        if (ab.size != 2 * area) throw JobError("INFERENCE_FAILED", "The AI model gave an unexpected answer.")
-        work.check()
+        // The model answers with gray for some pale photos. It does see colours in the same photo made darker.
+        var ab = FloatArray(0)
+        for ((tried, gamma) in floatArrayOf(1f, 1.5f, 2f).withIndex()) {
+            val seen = if (gamma == 1f) small.copyOf() else FloatArray(small.size) { small[it].pow(gamma) }
+            ab = model.run(mapOf("input" to Tensor(seen, 1, 3, n, n))).values.first().data
+            if (ab.size != 2 * area) throw JobError("INFERENCE_FAILED", "The AI model gave an unexpected answer.")
+            work.check()
+            if (!weak(ab, area)) break
+            if (tried == 2) throw JobError("NO_COLORS", "The AI found almost no colors in this photo, so no result was saved.")
+            work.progress(2L * (tried + 1), 10)
+        }
         work.progress(6, 10)
         for (i in 0 until area) {
             // Weak colours change more than strong ones, so skin does not turn orange.
@@ -79,6 +87,12 @@ object Colorize {
             }
         }
         work.progress(10, 10)
+    }
+
+    /** Whether fewer than a tenth of the points have a colour that can be seen. */
+    private fun weak(ab: FloatArray, area: Int): Boolean {
+        val seen = (0 until area).count { hypot(ab[it], ab[area + it]) >= 4 }
+        return seen < area / 10
     }
 
     private fun byte(v: Float): Byte {

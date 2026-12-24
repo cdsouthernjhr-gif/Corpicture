@@ -1,5 +1,11 @@
 # Perubahan
 
+## 0.9.2 (24 Disember 2026)
+
+- Diperbaiki: **AI color** memberi hasil tanpa warna bagi sesetengah foto yang pucat atau kabur. AI kini melihat foto dengan beberapa cara, dan anda memilih warna yang terbaik daripada gambar kecil. Jika tiada satu pun yang berwarna, aplikasi menyatakannya dan tidak menyimpan hasil. Android dan video mencuba semula dengan cara yang sama, tanpa pilihan.
+- **Pratonton langsung:** foto berubah semasa Intensity, Saturation dan Warmth dilaras, dan semasa mewarna dengan tangan. Tekan *Save this version* untuk menyimpannya.
+- **Warna yang sesuai:** selepas mengecat sesuatu kawasan, aplikasi mencadangkan warna yang sepadan dengan kecerahannya, termasuk anggaran AI. Warna juga boleh diambil daripada foto lain.
+
 ## 0.9.1 (24 Disember 2026)
 
 - Diperbaiki: enjin Windows mengkompil semula semua kodnya setiap kali dibuka pada PC di zon waktu lain, seperti Malaysia. Aplikasi juga menunggu sehingga 10 minit pada permulaan yang perlahan, dan menunjukkan di mana ia tersekat.
